@@ -1,0 +1,20 @@
+{
+  "name": "Prestação de Contas — Cartão Corporativo",
+  "short_name": "Despesas",
+  "description": "Registre despesas corporativas, leia comprovantes e organize a prestação de contas.",
+  "lang": "pt-BR",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#0b584e",
+  "background_color": "#f3f7f5",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

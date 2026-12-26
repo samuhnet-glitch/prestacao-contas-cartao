@@ -1,0 +1,659 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0b584e">
+  <meta name="description" content="Registre despesas corporativas, leia comprovantes e organize a prestação de contas.">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <title>Prestação de Contas — Cartão Corporativo</title>
+  <script src="./config.js" defer></script>
+  <script src="https://alcdn.msauth.net/browser/3.28.1/js/msal-browser.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@6/dist/tesseract.min.js" defer></script>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #17312d;
+      --muted: #647873;
+      --line: #dce7e3;
+      --paper: #fff;
+      --bg: #f3f7f5;
+      --green: #0b584e;
+      --green-dark: #08453e;
+      --mint: #e7f4ef;
+      --amber: #fff4d9;
+      --danger: #a63838;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); }
+    button, input, textarea { font: inherit; }
+    button { cursor: pointer; }
+    .shell { max-width: 1240px; margin: 0 auto; padding: 32px 22px 50px; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-bottom: 24px; }
+    .brand { display: flex; align-items: center; gap: 14px; }
+    .logo { width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; background: var(--green); color: #fff; font-size: 22px; box-shadow: 0 8px 20px #0b584e24; }
+    h1 { font-size: clamp(21px,3vw,29px); line-height: 1.15; margin: 0; letter-spacing: -.04em; }
+    .subtitle { color: var(--muted); margin-top: 5px; font-size: 14px; }
+    .top-actions { display: flex; gap: 9px; flex-wrap: wrap; justify-content: flex-end; }
+    .button { border: 1px solid var(--line); color: var(--ink); background: #fff; padding: 10px 14px; border-radius: 10px; font-weight: 650; font-size: 13px; transition: .15s ease; }
+    .button:hover { border-color: #9fbab1; transform: translateY(-1px); }
+    .button.primary { background: var(--green); border-color: var(--green); color: #fff; }
+    .button.primary:hover { background: var(--green-dark); }
+    .button.subtle-danger { color: var(--danger); }
+    .stats { display: grid; grid-template-columns: repeat(3,1fr); gap: 12px; margin-bottom: 18px; }
+    .stat { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+    .stat-label { font-size: 12px; color: var(--muted); font-weight: 650; text-transform: uppercase; letter-spacing: .06em; }
+    .stat-value { font-size: 24px; font-weight: 750; letter-spacing: -.04em; margin-top: 6px; }
+    .layout { display: grid; grid-template-columns: minmax(290px,370px) minmax(0,1fr); gap: 18px; align-items: start; }
+    .card { background: var(--paper); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 24px #183c3210; }
+    .card-head { padding: 18px 20px 14px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .card-head h2 { font-size: 16px; margin: 0; letter-spacing: -.02em; }
+    .form-body { padding: 18px 20px 20px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 13px 12px; }
+    .field { min-width: 0; }
+    .field.full { grid-column: 1 / -1; }
+    label { display: block; font-size: 12px; color: #435a55; font-weight: 700; margin: 0 0 6px; }
+    input, textarea { width: 100%; border: 1px solid #d2dfda; border-radius: 9px; background: #fff; color: var(--ink); padding: 10px 11px; outline: none; }
+    input:focus, textarea:focus { border-color: #4c9a88; box-shadow: 0 0 0 3px #0b806415; }
+    input[readonly] { background: #f3f7f5; color: #62746f; font-weight: 700; }
+    textarea { min-height: 76px; resize: vertical; }
+    .help { font-size: 11px; color: var(--muted); margin-top: 5px; line-height: 1.4; }
+    .file-box { border: 1px dashed #a9c5ba; border-radius: 11px; padding: 12px; background: #fbfdfc; }
+    .file-box input { border: 0; padding: 0; background: transparent; font-size: 12px; }
+    .photo-preview { display: none; max-width: 100%; max-height: 180px; border-radius: 9px; margin-top: 10px; object-fit: contain; background: #edf3f0; }
+    .file-name { color: var(--green); font-weight: 700; font-size: 12px; margin-top: 8px; overflow-wrap: anywhere; }
+    .ocr-row { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-top: 10px; }
+    .ocr-status { color: var(--muted); font-size: 11px; min-height: 16px; }
+    .form-actions { display: flex; gap: 9px; margin-top: 17px; }
+    .form-actions .button { flex: 1; }
+    .table-wrap { overflow: auto; }
+    table { border-collapse: collapse; width: 100%; min-width: 850px; }
+    th, td { border-bottom: 1px solid #e8efec; padding: 12px 12px; text-align: left; font-size: 12px; vertical-align: top; }
+    th { color: #526761; background: #f8fbf9; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; position: sticky; top: 0; z-index: 1; }
+    td.amount { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+    th.amount { text-align: right; }
+    .id-badge { font-weight: 800; color: var(--green); background: var(--mint); border-radius: 7px; padding: 4px 7px; }
+    .type-pill { display: inline-block; border-radius: 20px; background: #f0f4f2; padding: 4px 8px; font-size: 10px; font-weight: 750; white-space: nowrap; }
+    .actions { display: flex; gap: 5px; }
+    .mini { border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; background: #fff; color: var(--ink); font-size: 11px; font-weight: 650; white-space: nowrap; }
+    .mini:hover { border-color: #8aa99d; }
+    .empty { text-align: center; padding: 42px 20px; color: var(--muted); }
+    .empty-icon { font-size: 30px; margin-bottom: 8px; }
+    .table-foot { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 12px 16px; color: var(--muted); font-size: 11px; }
+    .notice { margin-top: 16px; border: 1px solid #eadcae; color: #69551a; background: var(--amber); border-radius: 11px; padding: 12px 14px; font-size: 12px; line-height: 1.5; }
+    .toast { position: fixed; bottom: 22px; left: 50%; transform: translate(-50%,20px); opacity: 0; pointer-events: none; background: #183a32; color: white; padding: 11px 16px; border-radius: 10px; box-shadow: 0 10px 30px #12352c33; font-size: 13px; transition: .2s; z-index: 20; max-width: calc(100% - 30px); }
+    .toast.show { opacity: 1; transform: translate(-50%,0); }
+    .hidden { display: none !important; }
+    @media (max-width: 900px) {
+      .layout { grid-template-columns: 1fr; }
+      .form-card { order: 0; }
+      .list-card { order: 1; }
+    }
+    @media (max-width: 600px) {
+      .shell { padding: 20px 12px 35px; }
+      header { align-items: flex-start; flex-direction: column; }
+      .top-actions { justify-content: flex-start; }
+      .stats { gap: 7px; }
+      .stat { padding: 12px; }
+      .stat-value { font-size: 18px; }
+      .stat-label { font-size: 9px; }
+      .form-body { padding: 15px; }
+      .card-head { padding: 15px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <div class="brand">
+        <div class="logo" aria-hidden="true">▤</div>
+        <div>
+          <h1>Prestação de Contas</h1>
+          <div class="subtitle">Despesas do cartão corporativo, comprovantes e planilha em um só lugar.</div>
+        </div>
+      </div>
+      <div class="top-actions">
+        <label class="field" style="margin:0;min-width:145px">
+          <span class="hidden">Mês da prestação</span>
+          <input id="monthFilter" type="month" aria-label="Mês da prestação">
+        </label>
+        <button class="button" id="connectOneDrive" type="button">Conectar OneDrive</button>
+        <span id="onedriveStatus" class="help" style="max-width:135px;margin:0">Não conectado</span>
+        <button class="button" id="exportPhotosTop" type="button">Baixar ZIP do mês</button>
+        <button class="button primary" id="exportCsvTop" type="button">Exportar para Excel</button>
+      </div>
+    </header>
+
+    <section class="stats" aria-label="Resumo">
+      <div class="stat"><div class="stat-label">Despesas registradas</div><div class="stat-value" id="statCount">0</div></div>
+      <div class="stat"><div class="stat-label">Total do período</div><div class="stat-value" id="statTotal">R$ 0,00</div></div>
+      <div class="stat"><div class="stat-label">Comprovantes anexados</div><div class="stat-value" id="statPhotos">0 / 0</div></div>
+    </section>
+
+    <div class="layout">
+      <section class="card form-card">
+        <div class="card-head">
+          <h2 id="formTitle">Nova despesa</h2>
+          <span class="type-pill" id="idLabel">ID 1</span>
+        </div>
+        <form class="form-body" id="expenseForm">
+          <div class="grid">
+            <div class="field">
+              <label for="expenseId">ID</label>
+              <input id="expenseId" type="number" readonly>
+            </div>
+            <div class="field">
+              <label for="date">Data *</label>
+              <input id="date" type="date" required>
+            </div>
+            <div class="field full">
+              <label for="description">Descrição *</label>
+              <input id="description" maxlength="120" placeholder="Ex.: HOTEL, UBER, ALMOÇO" required>
+            </div>
+            <div class="field">
+              <label for="amount">Valor (R$) *</label>
+              <input id="amount" inputmode="decimal" placeholder="0,00" required>
+            </div>
+            <div class="field">
+              <label for="invoice">NF / Recibo</label>
+              <input id="invoice" maxlength="40" placeholder="Número ou RECIBO">
+            </div>
+            <div class="field">
+              <label for="type">Tipo de gasto *</label>
+              <input id="type" list="types" maxlength="40" placeholder="Ex.: ALMOÇO" required>
+              <datalist id="types">
+                <option value="ALMOÇO"><option value="UBER"><option value="ÁGUA">
+                <option value="LOGO"><option value="ESTACIONAMENTO"><option value="HOTEL">
+                <option value="PASSAGEM"><option value="COMBUSTÍVEL"><option value="PEDÁGIO">
+              </datalist>
+            </div>
+            <div class="field">
+              <label for="city">Cidade *</label>
+              <input id="city" maxlength="60" placeholder="Ex.: FORTALEZA" required>
+            </div>
+            <div class="field full">
+              <label for="justification">Justificativa</label>
+              <textarea id="justification" maxlength="300" placeholder="Ex.: Almoço com representante"></textarea>
+            </div>
+            <div class="field full">
+              <label for="receipt">Foto do comprovante *</label>
+              <div class="file-box">
+                <input id="receipt" type="file" accept="image/*" capture="environment">
+                <div class="help">No celular, você pode abrir a câmera. A leitura do texto será feita no aparelho; confira os campos antes de salvar.</div>
+                <div class="file-name" id="filenamePreview">Ex.: 1_ALMOCO.jpg</div>
+                <div class="ocr-row">
+                  <button class="mini" id="readReceipt" type="button">Ler comprovante</button>
+                  <span class="ocr-status" id="ocrStatus" aria-live="polite"></span>
+                </div>
+                <img class="photo-preview" id="photoPreview" alt="Pré-visualização do comprovante">
+              </div>
+            </div>
+          </div>
+          <div class="form-actions">
+            <button class="button primary" type="submit" id="saveButton">Salvar despesa</button>
+            <button class="button hidden" type="button" id="cancelEdit">Cancelar edição</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="card list-card">
+        <div class="card-head">
+          <h2>Despesas registradas</h2>
+          <button class="button" id="exportCsv" type="button">Exportar CSV</button>
+        </div>
+        <div id="tableContainer" class="table-wrap"></div>
+        <div class="table-foot">
+          <span id="tableSummary">Nenhuma despesa cadastrada</span>
+          <span>Colunas no formato da sua planilha</span>
+        </div>
+      </section>
+    </div>
+
+    <div class="notice">
+      <strong>Etapa de conexão pendente:</strong> esta versão de teste ainda guarda dados somente neste navegador; o OneDrive não está conectado. A leitura OCR ocorre no aparelho, mas os dados só serão compartilhados entre celular e computador depois de configurar a autorização do OneDrive.
+    </div>
+  </main>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script>
+    (() => {
+      "use strict";
+      const DB_NAME = "prestacao-contas-cartao";
+      const DB_VERSION = 1;
+      const STORE = "expenses";
+      let db;
+      let msalApp = null;
+      let msalAccount = null;
+      let currentPhoto = null;
+      let editingId = null;
+      let expenses = [];
+      let toastTimer;
+
+      const $ = (id) => document.getElementById(id);
+      const esc = (value) => String(value ?? "").replace(/[&<>"']/g, c => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[c]);
+      const money = (cents) => new Intl.NumberFormat("pt-BR", {
+        style: "currency", currency: "BRL"
+      }).format((Number(cents) || 0) / 100);
+      const dateDisplay = (iso) => {
+        if (!iso) return "";
+        const [y, m, d] = iso.split("-");
+        return `${d}/${m}/${y}`;
+      };
+      const today = () => {
+        const d = new Date();
+        return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+      };
+      const cleanType = (text) => (text || "DESPESA")
+        .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "DESPESA";
+      const extFor = (mime, name) => {
+        const match = (name || "").match(/\.([a-z0-9]{2,5})$/i);
+        if (match) return match[1].toLowerCase();
+        return ({ "image/jpeg":"jpg", "image/png":"png", "image/webp":"webp", "image/heic":"heic", "image/heif":"heif" })[mime] || "jpg";
+      };
+      const filenameFor = (entry) => `${entry.id}_${cleanType(entry.type)}.${entry.ext || "jpg"}`;
+      const parseMoney = (raw) => {
+        let s = String(raw).trim().replace(/\s/g, "").replace(/^R\$/i, "");
+        if (!s) return null;
+        if (s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");
+        const n = Number(s);
+        return Number.isFinite(n) && n > 0 ? Math.round(n * 100) : null;
+      };
+      const csvCell = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+
+      function openDb() {
+        return new Promise((resolve, reject) => {
+          const req = indexedDB.open(DB_NAME, DB_VERSION);
+          req.onupgradeneeded = () => {
+            const store = req.result.createObjectStore(STORE, { keyPath: "id" });
+            store.createIndex("date", "date", { unique: false });
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+      }
+      function allRecords() {
+        return new Promise((resolve, reject) => {
+          const req = db.transaction(STORE, "readonly").objectStore(STORE).getAll();
+          req.onsuccess = () => resolve(req.result.sort((a,b) => a.id - b.id));
+          req.onerror = () => reject(req.error);
+        });
+      }
+      function putRecord(record) {
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction(STORE, "readwrite");
+          tx.objectStore(STORE).put(record);
+          tx.oncomplete = resolve;
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error);
+        });
+      }
+      function deleteRecord(id) {
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction(STORE, "readwrite");
+          tx.objectStore(STORE).delete(id);
+          tx.oncomplete = resolve;
+          tx.onerror = () => reject(tx.error);
+        });
+      }
+      function nextId() {
+        return expenses.reduce((max, e) => Math.max(max, Number(e.id) || 0), 0) + 1;
+      }
+      function notify(text) {
+        const el = $("toast");
+        el.textContent = text;
+        el.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove("show"), 3000);
+      }
+      function render() {
+        expenses.sort((a,b) => a.id - b.id);
+        const total = expenses.reduce((sum,e) => sum + (Number(e.amountCents)||0), 0);
+        const withPhoto = expenses.filter(e => e.photo instanceof Blob).length;
+        $("statCount").textContent = expenses.length;
+        $("statTotal").textContent = money(total);
+        $("statPhotos").textContent = `${withPhoto} / ${expenses.length}`;
+        $("tableSummary").textContent = expenses.length
+          ? `${expenses.length} ${expenses.length === 1 ? "despesa cadastrada" : "despesas cadastradas"}`
+          : "Nenhuma despesa cadastrada";
+        if (!expenses.length) {
+          $("tableContainer").innerHTML = `<div class="empty"><div class="empty-icon">▤</div><strong>Sua prestação começa aqui</strong><div style="margin-top:5px;font-size:12px">Cadastre a primeira despesa e anexe o comprovante.</div></div>`;
+          return;
+        }
+        const rows = expenses.map(e => `
+          <tr>
+            <td><span class="id-badge">${e.id}</span></td>
+            <td>${esc(dateDisplay(e.date))}</td>
+            <td>${esc(e.description)}</td>
+            <td class="amount">${esc(money(e.amountCents))}</td>
+            <td>${esc(e.invoice || "—")}</td>
+            <td><span class="type-pill">${esc(e.type)}</span></td>
+            <td>${esc(e.city)}</td>
+            <td>${esc(e.justification || "—")}</td>
+            <td><div class="actions">
+              ${e.photo instanceof Blob ? `<button class="mini" data-photo="${e.id}" type="button">Foto</button>` : ""}
+              <button class="mini" data-edit="${e.id}" type="button">Editar</button>
+              <button class="mini" data-delete="${e.id}" type="button" aria-label="Excluir despesa ${e.id}">Excluir</button>
+            </div></td>
+          </tr>`).join("");
+        $("tableContainer").innerHTML = `<table><thead><tr>
+          <th>ID</th><th>Data</th><th>Descrição</th><th class="amount">Valor (R$)</th><th>NF</th><th>Tipo</th><th>Cidade</th><th>Justificativa</th><th>Ações</th>
+        </tr></thead><tbody>${rows}</tbody></table>`;
+        $("tableContainer").querySelectorAll("[data-edit]").forEach(b => b.addEventListener("click", () => startEdit(Number(b.dataset.edit))));
+        $("tableContainer").querySelectorAll("[data-delete]").forEach(b => b.addEventListener("click", () => removeExpense(Number(b.dataset.delete))));
+        $("tableContainer").querySelectorAll("[data-photo]").forEach(b => b.addEventListener("click", () => downloadPhoto(Number(b.dataset.photo))));
+      }
+      function setFilename() {
+        const id = editingId ?? nextId();
+        const type = $("type").value;
+        const file = $("receipt").files[0];
+        const ext = file ? extFor(file.type, file.name) : (expenses.find(e=>e.id===editingId)?.ext || "jpg");
+        $("filenamePreview").textContent = `${id}_${cleanType(type)}.${ext}`;
+        $("idLabel").textContent = `ID ${id}`;
+      }
+      function resetForm() {
+        editingId = null;
+        currentPhoto = null;
+        $("expenseForm").reset();
+        $("expenseId").value = nextId();
+        $("date").value = today();
+        $("formTitle").textContent = "Nova despesa";
+        $("saveButton").textContent = "Salvar despesa";
+        $("cancelEdit").classList.add("hidden");
+        $("photoPreview").style.display = "none";
+        $("photoPreview").removeAttribute("src");
+        setFilename();
+      }
+      function startEdit(id) {
+        const e = expenses.find(x => x.id === id);
+        if (!e) return;
+        editingId = id;
+        currentPhoto = e.photo || null;
+        $("expenseId").value = e.id;
+        $("date").value = e.date;
+        $("description").value = e.description;
+        $("amount").value = (e.amountCents / 100).toFixed(2).replace(".", ",");
+        $("invoice").value = e.invoice || "";
+        $("type").value = e.type;
+        $("city").value = e.city;
+        $("justification").value = e.justification || "";
+        $("receipt").value = "";
+        $("formTitle").textContent = `Editar despesa ${id}`;
+        $("saveButton").textContent = "Salvar alterações";
+        $("cancelEdit").classList.remove("hidden");
+        if (e.photo instanceof Blob) {
+          $("photoPreview").src = URL.createObjectURL(e.photo);
+          $("photoPreview").style.display = "block";
+          $("filenamePreview").textContent = filenameFor(e);
+        } else {
+          $("photoPreview").style.display = "none";
+          $("filenamePreview").textContent = "Sem foto anexada";
+        }
+        $("idLabel").textContent = `ID ${id}`;
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+      async function removeExpense(id) {
+        if (!confirm(`Excluir a despesa ${id} e seu comprovante deste navegador?`)) return;
+        await deleteRecord(id);
+        expenses = await allRecords();
+        render();
+        if (editingId === id) resetForm();
+        notify(`Despesa ${id} excluída.`);
+      }
+      function downloadBlob(blob, name) {
+        const a = document.createElement("a");
+        const url = URL.createObjectURL(blob);
+        a.href = url;
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+      }
+      function downloadPhoto(id) {
+        const e = expenses.find(x => x.id === id);
+        if (e?.photo instanceof Blob) downloadBlob(e.photo, filenameFor(e));
+      }
+      function exportCsv() {
+        if (!expenses.length) return notify("Cadastre uma despesa antes de exportar.");
+        const header = ["ID","Data","Descrição","Valor (R$)","NF","TIPO","CIDADE","JUSTIFICATIVA"];
+        const lines = [header.map(csvCell).join(";")];
+        for (const e of expenses) {
+          const value = (e.amountCents / 100).toFixed(2).replace(".", ",");
+          lines.push([
+            e.id, dateDisplay(e.date), e.description, value, e.invoice || "",
+            e.type, e.city, e.justification || ""
+          ].map(csvCell).join(";"));
+        }
+        downloadBlob(new Blob(["\uFEFF" + lines.join("\r\n")], {type:"text/csv;charset=utf-8"}), `prestacao-de-contas-${today()}.csv`);
+        notify("Planilha CSV exportada; abra no Excel.");
+      }
+      function crc32(bytes) {
+        let crc = -1;
+        for (let i = 0; i < bytes.length; i++) {
+          crc ^= bytes[i];
+          for (let j = 0; j < 8; j++) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+        }
+        return (crc ^ -1) >>> 0;
+      }
+      function dosDateTime(date) {
+        const year = Math.max(1980, date.getFullYear());
+        return {
+          time: (date.getHours() << 11) | (date.getMinutes() << 5) | Math.floor(date.getSeconds() / 2),
+          date: ((year - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate()
+        };
+      }
+      async function makeZip(entries) {
+        const encoder = new TextEncoder();
+        const localParts = [];
+        const centralParts = [];
+        let offset = 0;
+        for (const entry of entries) {
+          const name = encoder.encode(entry.name);
+          const data = new Uint8Array(await entry.blob.arrayBuffer());
+          const crc = crc32(data);
+          const stamp = dosDateTime(new Date());
+          const local = new Uint8Array(30 + name.length);
+          const lv = new DataView(local.buffer);
+          lv.setUint32(0, 0x04034b50, true);
+          lv.setUint16(4, 20, true);
+          lv.setUint16(6, 0x0800, true);
+          lv.setUint16(8, 0, true);
+          lv.setUint16(10, stamp.time, true);
+          lv.setUint16(12, stamp.date, true);
+          lv.setUint32(14, crc, true);
+          lv.setUint32(18, data.length, true);
+          lv.setUint32(22, data.length, true);
+          lv.setUint16(26, name.length, true);
+          lv.setUint16(28, 0, true);
+          local.set(name, 30);
+          localParts.push(local, data);
+
+          const central = new Uint8Array(46 + name.length);
+          const cv = new DataView(central.buffer);
+          cv.setUint32(0, 0x02014b50, true);
+          cv.setUint16(4, 20, true);
+          cv.setUint16(6, 20, true);
+          cv.setUint16(8, 0x0800, true);
+          cv.setUint16(10, 0, true);
+          cv.setUint16(12, stamp.time, true);
+          cv.setUint16(14, stamp.date, true);
+          cv.setUint32(16, crc, true);
+          cv.setUint32(20, data.length, true);
+          cv.setUint32(24, data.length, true);
+          cv.setUint16(28, name.length, true);
+          cv.setUint16(30, 0, true);
+          cv.setUint16(32, 0, true);
+          cv.setUint16(34, 0, true);
+          cv.setUint16(36, 0, true);
+          cv.setUint32(38, 0, true);
+          cv.setUint32(42, offset, true);
+          central.set(name, 46);
+          centralParts.push(central);
+          offset += local.length + data.length;
+        }
+        const centralSize = centralParts.reduce((sum, part) => sum + part.length, 0);
+        const end = new Uint8Array(22);
+        const ev = new DataView(end.buffer);
+        ev.setUint32(0, 0x06054b50, true);
+        ev.setUint16(4, 0, true);
+        ev.setUint16(6, 0, true);
+        ev.setUint16(8, entries.length, true);
+        ev.setUint16(10, entries.length, true);
+        ev.setUint32(12, centralSize, true);
+        ev.setUint32(16, offset, true);
+        ev.setUint16(20, 0, true);
+        return new Blob([...localParts, ...centralParts, end], {type:"application/zip"});
+      }
+      async function downloadMonthlyZip() {
+        const month = $("monthFilter").value;
+        if (!month) return notify("Escolha o mês da prestação.");
+        const entries = [];
+        const selected = expenses.filter(e => e.date?.startsWith(month));
+        if (!selected.length) return notify("Não há despesas neste mês.");
+        const header = ["ID","Data","Descrição","Valor (R$)","NF","TIPO","CIDADE","JUSTIFICATIVA"];
+        const lines = [header.map(csvCell).join(";")];
+        for (const e of selected) {
+          lines.push([
+            e.id, dateDisplay(e.date), e.description,
+            (e.amountCents / 100).toFixed(2).replace(".", ","),
+            e.invoice || "", e.type, e.city, e.justification || ""
+          ].map(csvCell).join(";"));
+          if (e.photo instanceof Blob) entries.push({name:`Comprovantes/${filenameFor(e)}`, blob:e.photo});
+        }
+        entries.unshift({
+          name:`prestacao-de-contas-${month}.csv`,
+          blob:new Blob(["\uFEFF" + lines.join("\r\n")], {type:"text/csv;charset=utf-8"})
+        });
+        const zip = await makeZip(entries);
+        downloadBlob(zip, `prestacao-de-contas-${month}.zip`);
+        notify(`ZIP de ${month} pronto: planilha e ${entries.length - 1} comprovante(s).`);
+      }
+      async function readReceipt() {
+        const file = $("receipt").files[0];
+        if (!file) return notify("Tire uma foto ou escolha um comprovante primeiro.");
+        if (!window.Tesseract) {
+          $("ocrStatus").textContent = "Leitor OCR não carregou. Verifique a conexão e tente de novo.";
+          return;
+        }
+        const button = $("readReceipt");
+        button.disabled = true;
+        $("ocrStatus").textContent = "Lendo a foto neste aparelho…";
+        try {
+          const result = await window.Tesseract.recognize(file, "por", {
+            logger: (info) => {
+              if (info.status === "recognizing text" && Number.isFinite(info.progress)) {
+                $("ocrStatus").textContent = `Lendo… ${Math.round(info.progress * 100)}%`;
+              }
+            }
+          });
+          const text = (result.data.text || "").replace(/\r/g, "\n");
+          const dateMatch = text.match(/\b([0-3]?\d)[\/.-]([01]?\d)[\/.-](20\d{2})\b/);
+          if (dateMatch) {
+            const d = String(dateMatch[1]).padStart(2,"0");
+            const m = String(dateMatch[2]).padStart(2,"0");
+            $("date").value = `${dateMatch[3]}-${m}-${d}`;
+          }
+          const values = [...text.matchAll(/R\$\s*([\d.]+,\d{2})/gi)];
+          if (values.length) $("amount").value = values[values.length - 1][1];
+          const nfMatch = text.match(/(?:NFC?-?E?|NOTA\s+FISCAL|CUPOM)\s*(?:N[º°O.]*)?\s*[:#-]?\s*(\d{3,})/i);
+          if (nfMatch) $("invoice").value = nfMatch[1];
+          const upper = text.toUpperCase();
+          const types = [
+            ["ALMOÇO", /ALMO[CÇ]O|RESTAURANTE|LANCHONETE|REFEI[CÇ][AÃ]O/],
+            ["UBER", /UBER|99APP|99TAXI|TAXI|TÁXI/],
+            ["HOTEL", /HOTEL|HOSPEDAGEM|POUSADA/],
+            ["ESTACIONAMENTO", /ESTACIONAMENTO|PARKING/],
+            ["COMBUSTÍVEL", /COMBUST[IÍ]VEL|GASOLINA|POSTO DE/],
+            ["PEDÁGIO", /PED[AÁ]GIO|CONCESSION[AÁ]RIA/],
+            ["ÁGUA", /[ÁA]GUA|HIDRATA/]
+          ];
+          const foundType = types.find(([, pattern]) => pattern.test(upper));
+          if (foundType) $("type").value = foundType[0];
+          const knownCities = ["FORTALEZA","RECIFE","SALVADOR","SERGIPE","SÃO PAULO","BRASÍLIA"];
+          const city = knownCities.find(name => upper.includes(name));
+          if (city) $("city").value = city;
+          const linesText = text.split("\n").map(s=>s.trim()).filter(s=>s.length>3);
+          const merchant = linesText.find(s => /[A-ZÀ-Ü]/.test(s) && !/CNPJ|CPF|NOTA FISCAL|DANFE|CONSUMIDOR|ENDERE[CÇ]O|PROTOCOLO|CHAVE DE ACESSO/i.test(s));
+          if (merchant && !$("description").value) $("description").value = merchant.slice(0,120);
+          setFilename();
+          $("ocrStatus").textContent = "Leitura concluída — confira os campos destacados antes de salvar.";
+          notify("Comprovante lido no aparelho. Confira os dados antes de salvar.");
+        } catch (error) {
+          console.error(error);
+          $("ocrStatus").textContent = "Não consegui ler esta foto. Tente uma imagem mais nítida.";
+        } finally {
+          button.disabled = false;
+        }
+      }
+
+      $("type").addEventListener("input", setFilename);
+      $("receipt").addEventListener("change", () => {
+        const file = $("receipt").files[0];
+        if (file && !file.type.startsWith("image/")) {
+          $("receipt").value = "";
+          return notify("Escolha um arquivo de imagem.");
+        }
+        currentPhoto = file || currentPhoto;
+        if (file) {
+          $("photoPreview").src = URL.createObjectURL(file);
+          $("photoPreview").style.display = "block";
+        }
+        setFilename();
+      });
+      $("expenseForm").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const amountCents = parseMoney($("amount").value);
+        if (!amountCents) return notify("Informe um valor válido maior que zero.");
+        if (!editingId && !$("receipt").files[0]) return notify("Anexe a foto do comprovante.");
+        const previous = editingId ? expenses.find(e=>e.id===editingId) : null;
+        const photoFile = $("receipt").files[0];
+        const record = {
+          id: editingId ?? nextId(),
+          date: $("date").value,
+          description: $("description").value.trim(),
+          amountCents,
+          invoice: $("invoice").value.trim(),
+          type: $("type").value.trim().toUpperCase(),
+          city: $("city").value.trim().toUpperCase(),
+          justification: $("justification").value.trim(),
+          photo: photoFile || currentPhoto || null,
+          ext: photoFile ? extFor(photoFile.type, photoFile.name) : (previous?.ext || "jpg"),
+          updatedAt: new Date().toISOString()
+        };
+        if (!record.photo) return notify("Anexe a foto do comprovante.");
+        await putRecord(record);
+        expenses = await allRecords();
+        render();
+        const savedId = record.id;
+        resetForm();
+        notify(`Despesa ${savedId} salva com o comprovante.`);
+      });
+      $("cancelEdit").addEventListener("click", resetForm);
+      $("exportCsv").addEventListener("click", exportCsv);
+      $("exportCsvTop").addEventListener("click", exportCsv);
+      $("exportPhotosTop").addEventListener("click", downloadMonthlyZip);
+      $("readReceipt").addEventListener("click", readReceipt);
+
+      (async () => {
+        try {
+          db = await openDb();
+          expenses = await allRecords();
+          $("monthFilter").value = today().slice(0,7);
+          resetForm();
+          render();
+          if ("serviceWorker" in navigator && location.protocol !== "file:") {
+            navigator.serviceWorker.register("./service-worker.js").catch(error => console.warn("PWA offline indisponível", error));
+          }
+        } catch (err) {
+          console.error(err);
+          notify("Não consegui abrir o armazenamento local deste navegador.");
+        }
+      })();
+    })();
+  </script>
+</body>
+</html>
