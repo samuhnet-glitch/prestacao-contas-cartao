@@ -28,7 +28,7 @@
     }
     * { box-sizing: border-box; }
     body { margin: 0; background: var(--bg); color: var(--ink); }
-    button, input, textarea { font: inherit; }
+    button, input, textarea, select { font: inherit; }
     button { cursor: pointer; }
     .shell { max-width: 1240px; margin: 0 auto; padding: 32px 22px 50px; }
     header { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-bottom: 24px; }
@@ -46,6 +46,29 @@
     .stat { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
     .stat-label { font-size: 12px; color: var(--muted); font-weight: 650; text-transform: uppercase; letter-spacing: .06em; }
     .stat-value { font-size: 24px; font-weight: 750; letter-spacing: -.04em; margin-top: 6px; }
+    .dashboard-card { margin-bottom: 18px; }
+    .dashboard-controls { display: flex; align-items: end; gap: 8px; }
+    .period-field { display: block; min-width: 92px; margin: 0; }
+    .period-field span { display: block; font-size: 9px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 4px; }
+    .period-field input, .period-field select { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; background: #fff; color: var(--ink); font-size: 11px; }
+    .dashboard-body { padding: 16px 18px 18px; }
+    .dashboard-tabs, .dashboard-subtabs { display: flex; gap: 8px; overflow-x: auto; padding: 2px 1px 8px; }
+    .dashboard-tab { flex: 0 0 auto; border: 1px solid var(--line); border-radius: 999px; padding: 8px 13px; background: #fff; color: var(--muted); font-size: 12px; font-weight: 700; }
+    .dashboard-tab[aria-selected="true"] { background: var(--green); color: #fff; border-color: var(--green); }
+    .dashboard-subtabs { border-bottom: 1px solid var(--line); margin: 0 -1px 14px; }
+    .dashboard-subtab { flex: 0 0 auto; border: 0; border-bottom: 2px solid transparent; padding: 8px 10px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 650; }
+    .dashboard-subtab[aria-selected="true"] { color: var(--green); border-bottom-color: var(--green); }
+    .dashboard-summary { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; margin-bottom: 12px; }
+    .dashboard-metric { background: #f7faf8; border: 1px solid var(--line); border-radius: 11px; padding: 12px 14px; }
+    .dashboard-metric span { display: block; color: var(--muted); font-size: 10px; text-transform: uppercase; font-weight: 700; letter-spacing: .06em; }
+    .dashboard-metric strong { display: block; margin-top: 4px; font-size: 19px; }
+    .dashboard-list { border: 1px solid var(--line); border-radius: 11px; overflow: auto; }
+    .dashboard-item { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 8px 14px; padding: 11px 13px; border-bottom: 1px solid #e8efec; }
+    .dashboard-item:last-child { border-bottom: 0; }
+    .dashboard-item strong { display: block; font-size: 12px; }
+    .dashboard-item small { display: block; color: var(--muted); font-size: 10px; margin-top: 3px; }
+    .dashboard-item .amount { font-size: 12px; font-weight: 750; white-space: nowrap; }
+    .dashboard-empty { text-align: center; color: var(--muted); padding: 22px 12px; font-size: 12px; }
     .layout { display: grid; grid-template-columns: minmax(290px,370px) minmax(0,1fr); gap: 18px; align-items: start; }
     .card { background: var(--paper); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 24px #183c3210; }
     .card-head { padding: 18px 20px 14px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -101,6 +124,10 @@
       .stat-label { font-size: 9px; }
       .form-body { padding: 15px; }
       .card-head { padding: 15px; }
+      .dashboard-body { padding: 13px; }
+      .dashboard-summary { gap: 7px; }
+      .dashboard-metric { padding: 10px; }
+      .dashboard-metric strong { font-size: 16px; }
     }
   </style>
 </head>
@@ -130,6 +157,32 @@
       <div class="stat"><div class="stat-label">Despesas registradas</div><div class="stat-value" id="statCount">0</div></div>
       <div class="stat"><div class="stat-label">Total do período</div><div class="stat-value" id="statTotal">R$ 0,00</div></div>
       <div class="stat"><div class="stat-label">Comprovantes anexados</div><div class="stat-value" id="statPhotos">0 / 0</div></div>
+    </section>
+
+    <section class="card dashboard-card" aria-label="Dashboard de gastos">
+      <div class="card-head">
+        <h2>Gastos por categoria</h2>
+        <div class="dashboard-controls">
+          <label class="period-field"><span>Período</span>
+            <select id="dashboardPeriod" aria-label="Período do dashboard">
+              <option value="month">Mês</option><option value="week">Semana</option><option value="year">Ano</option>
+            </select>
+          </label>
+          <label class="period-field"><span id="dashboardPeriodLabel">Mês</span>
+            <input id="dashboardPeriodValue" type="month" aria-label="Escolha o período do dashboard">
+          </label>
+        </div>
+      </div>
+      <div class="dashboard-body">
+        <div class="help" id="dashboardMonth" style="margin:0 0 8px"></div>
+        <div class="dashboard-tabs" id="dashboardCategories" role="tablist" aria-label="Categorias de gastos"></div>
+        <div class="dashboard-subtabs" id="dashboardTypes" role="tablist" aria-label="Tipos de gasto"></div>
+        <div class="dashboard-summary">
+          <div class="dashboard-metric"><span>Total da seleção</span><strong id="dashboardTotal">R$ 0,00</strong></div>
+          <div class="dashboard-metric"><span>Despesas</span><strong id="dashboardCount">0</strong></div>
+        </div>
+        <div class="dashboard-list" id="dashboardList" aria-live="polite"></div>
+      </div>
     </section>
 
     <div class="layout">
@@ -231,6 +284,9 @@
       let editingId = null;
       let expenses = [];
       let toastTimer;
+      let activeDashboardCategory = "Alimentação";
+      let activeDashboardType = "__all__";
+      const DASHBOARD_CATEGORIES = ["Alimentação", "Marketing", "Viagens", "Hotel", "Outros"];
 
       const $ = (id) => document.getElementById(id);
       const esc = (value) => String(value ?? "").replace(/[&<>"']/g, c => ({
@@ -267,6 +323,17 @@
         return Number.isFinite(n) && n > 0 ? Math.round(n * 100) : null;
       };
       const csvCell = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+      const normalizedType = (value) => String(value || "")
+        .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim();
+      function categoryForType(value) {
+        const type = normalizedType(value);
+        if (/\b(CAFE|AGUA|ALMOCO|JANTA|JANTAR|LANCHE|REFEICAO|RESTAURANTE|PADARIA|CAFETERIA|ALIMENTACAO|COFFEE)\b/.test(type)) return "Alimentação";
+        if (/\b(BRINDE|MARKETING|PUBLICIDADE|PROPAGANDA|PROMOCIONAL|PROMOCAO|DIVULGACAO|GRAFICA|IMPRESSAO|BANNER|MATERIAL GRAFICO)\b/.test(type)) return "Marketing";
+        if (/\b(HOTEL|HOSPEDAGEM|HOSPED|POUSADA|HOSTEL|DIARIA)\b/.test(type)) return "Hotel";
+        if (/\b(LOCACAO|ALUGUEL|ABASTECIMENTO|COMBUSTIVEL|UBER|TAXI|PASSAGEM|PEDAGIO|ESTACIONAMENTO|TRANSPORTE|DESLOCAMENTO|AEROPORTO|ONIBUS|METRO|CARRO)\b/.test(type)) return "Viagens";
+        return "Outros";
+      }
 
       function openDb() {
         return new Promise((resolve, reject) => {
@@ -520,6 +587,7 @@
           : "Nenhuma despesa cadastrada";
         if (!expenses.length) {
           $("tableContainer").innerHTML = `<div class="empty"><div class="empty-icon">▤</div><strong>Sua prestação começa aqui</strong><div style="margin-top:5px;font-size:12px">Cadastre a primeira despesa e anexe o comprovante.</div></div>`;
+          renderDashboard();
           return;
         }
         const rows = expenses.map(e => `
@@ -544,6 +612,75 @@
         $("tableContainer").querySelectorAll("[data-edit]").forEach(b => b.addEventListener("click", () => startEdit(b.dataset.edit)));
         $("tableContainer").querySelectorAll("[data-delete]").forEach(b => b.addEventListener("click", () => removeExpense(b.dataset.delete)));
         $("tableContainer").querySelectorAll("[data-photo]").forEach(b => b.addEventListener("click", () => downloadPhoto(b.dataset.photo)));
+        renderDashboard();
+      }
+      function renderDashboard() {
+        const period = $("dashboardPeriod").value;
+        const value = $("dashboardPeriodValue").value;
+        let from = "";
+        let to = "";
+        let periodLabel = "Todos os períodos";
+        if (period === "month" && /^\d{4}-\d{2}$/.test(value)) {
+          from = `${value}-01`;
+          to = `${value}-${String(new Date(Number(value.slice(0,4)), Number(value.slice(5,7)), 0).getDate()).padStart(2,"0")}`;
+          periodLabel = new Intl.DateTimeFormat("pt-BR", {month:"long",year:"numeric"}).format(new Date(`${from}T12:00:00`));
+        } else if (period === "year" && /^\d{4}$/.test(value)) {
+          from = `${value}-01-01`;
+          to = `${value}-12-31`;
+          periodLabel = `Ano ${value}`;
+        } else if (period === "week" && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+          const selectedDate = new Date(`${value}T12:00:00`);
+          const mondayOffset = (selectedDate.getDay() + 6) % 7;
+          const monday = new Date(selectedDate);
+          monday.setDate(selectedDate.getDate() - mondayOffset);
+          const sunday = new Date(monday);
+          sunday.setDate(monday.getDate() + 6);
+          const iso = date => `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`;
+          from = iso(monday);
+          to = iso(sunday);
+          periodLabel = `Semana: ${dateDisplay(from)} a ${dateDisplay(to)}`;
+        }
+        const periodExpenses = from && to
+          ? expenses.filter(e => e.date >= from && e.date <= to)
+          : [];
+        const categoryExpenses = periodExpenses.filter(e => categoryForType(e.type) === activeDashboardCategory);
+        const types = [...new Set(categoryExpenses.map(e => String(e.type || "").trim()).filter(Boolean))]
+          .sort((a,b) => a.localeCompare(b, "pt-BR"));
+        if (activeDashboardType !== "__all__" && !types.includes(activeDashboardType)) activeDashboardType = "__all__";
+        $("dashboardMonth").textContent = periodLabel;
+        $("dashboardCategories").innerHTML = DASHBOARD_CATEGORIES.map(category => `
+          <button class="dashboard-tab" type="button" role="tab" aria-selected="${category === activeDashboardCategory}"
+            data-dashboard-category="${esc(category)}">${esc(category)}</button>`).join("");
+        $("dashboardCategories").querySelectorAll("[data-dashboard-category]").forEach(button => {
+          button.addEventListener("click", () => {
+            activeDashboardCategory = button.dataset.dashboardCategory;
+            activeDashboardType = "__all__";
+            renderDashboard();
+          });
+        });
+        $("dashboardTypes").innerHTML = [
+          `<button class="dashboard-subtab" type="button" role="tab" aria-selected="${activeDashboardType === "__all__"}" data-dashboard-type="__all__">Todos</button>`,
+          ...types.map(type => `<button class="dashboard-subtab" type="button" role="tab" aria-selected="${type === activeDashboardType}" data-dashboard-type="${esc(type)}">${esc(type)}</button>`)
+        ].join("");
+        $("dashboardTypes").querySelectorAll("[data-dashboard-type]").forEach(button => {
+          button.addEventListener("click", () => {
+            activeDashboardType = button.dataset.dashboardType;
+            renderDashboard();
+          });
+        });
+        const selected = activeDashboardType === "__all__"
+          ? categoryExpenses
+          : categoryExpenses.filter(e => String(e.type || "").trim() === activeDashboardType);
+        const total = selected.reduce((sum,e) => sum + (Number(e.amountCents) || 0), 0);
+        $("dashboardTotal").textContent = money(total);
+        $("dashboardCount").textContent = String(selected.length);
+        $("dashboardList").innerHTML = selected.length
+          ? [...selected].sort(compareRecords).map(e => `
+              <div class="dashboard-item">
+                <div><strong>${esc(e.description)}</strong><small>${esc(dateDisplay(e.date))} · ID ${paddedId(e)} · ${esc(e.type || "Sem tipo")}</small></div>
+                <span class="amount">${esc(money(e.amountCents))}</span>
+              </div>`).join("")
+          : `<div class="dashboard-empty">Nenhum gasto nesta categoria para o mês selecionado.</div>`;
       }
       function setFilename() {
         const entry = editingId ? expenses.find(e => e.uid === editingId) : null;
@@ -804,6 +941,16 @@
       $("type").addEventListener("input", setFilename);
       $("date").addEventListener("input", setFilename);
       $("date").addEventListener("change", setFilename);
+      $("dashboardPeriod").addEventListener("change", () => {
+        const current = today();
+        const period = $("dashboardPeriod").value;
+        $("dashboardPeriodValue").type = period === "month" ? "month" : (period === "week" ? "date" : "number");
+        $("dashboardPeriodValue").value = period === "month" ? current.slice(0,7) : (period === "week" ? current : current.slice(0,4));
+        $("dashboardPeriodLabel").textContent = period === "month" ? "Mês" : (period === "week" ? "Data da semana" : "Ano");
+        renderDashboard();
+      });
+      $("dashboardPeriodValue").addEventListener("input", renderDashboard);
+      $("dashboardPeriodValue").addEventListener("change", renderDashboard);
       $("receipt").addEventListener("change", () => {
         const file = $("receipt").files[0];
         if (file && !file.type.startsWith("image/")) {
@@ -875,6 +1022,7 @@
           resequenceExpenses();
           await persistAllRecords();
           $("monthFilter").value = today().slice(0,7);
+          $("dashboardPeriodValue").value = today().slice(0,7);
           resetForm();
           render();
           if ("serviceWorker" in navigator && location.protocol !== "file:") {
