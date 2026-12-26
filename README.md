@@ -1,23 +1,19 @@
 # Prestação de Contas — Cartão Corporativo
 
-Protótipo responsivo para registrar despesas e comprovantes. Ainda não é a versão final com OneDrive compartilhado.
+Protótipo responsivo para despesas, comprovantes, OCR local e exportação mensal. O repositório público contém apenas o código; não coloque recibos, dados pessoais, senhas ou tokens aqui.
 
-## Como abrir o protótipo no computador
+## Fluxo planejado
 
-Abra `index.html` no Edge ou Chrome. Não precisa instalar nada nem entrar em uma conta.
+1. Capturar/selecionar a foto do recibo.
+2. Tentar ler data, valor, NF, tipo e cidade no aparelho; conferir os campos antes de salvar.
+3. Atribuir ID automático e sugerir `ID_TIPO.extensão`.
+4. Conectar o Google Drive e sincronizar os registros/imagens entre dispositivos.
+5. Gerar ZIP mensal com CSV e comprovantes.
 
-## O que o protótipo está planejado para fazer
+## Status e armazenamento
 
-1. Capturar/selecionar a imagem do recibo.
-2. Tentar ler data, valor, NF, tipo e cidade no aparelho com OCR; os campos devem ser conferidos antes de salvar.
-3. Atribuir ID automático e sugerir o nome `ID_TIPO.extensão`.
-4. Gerar CSV compatível com Excel e ZIP mensal com CSV e comprovantes.
-
-## Ainda pendente
-
-- O protótipo não está conectado ao OneDrive.
-- A base ainda é local ao navegador; não sincroniza o computador e o celular.
-- O OCR precisa ser validado em recibos reais de exemplo, de preferência com dados pessoais ocultos.
-- Para instalar no celular é necessário publicar em uma origem HTTPS autorizada; o OneDrive é destino de arquivos, não hospedagem do app.
-- A autorização do OneDrive pessoal precisa ser configurada no Microsoft identity platform (OAuth); não se deve colocar senha ou token no código/chat.
-- Não use este protótipo para guardar comprovantes reais até a conexão, persistência e exportação serem testadas fora do preview isolado.
+- Para sincronizar, configure o OAuth Client ID em `config.js`; veja `GOOGLE-DRIVE-SETUP.md`.
+- O app está preparado para usar a pasta do app no Google Drive e o escopo `drive.file`.
+- A leitura OCR é planejada para ocorrer no aparelho; a foto original só vai ao Drive após a autorização para armazenamento/sincronização.
+- O GitHub Pages hospeda somente código estático. O conteúdo do repositório é público; os dados não devem ser gravados no GitHub.
+- Antes de usar com despesas reais, valide login, sincronização em dois aparelhos, OCR, ZIP e recuperação dos dados.

@@ -1,5 +1,5 @@
-// Preencha o Client ID público após registrar o aplicativo Microsoft.
-// Nunca coloque uma senha, client secret ou token neste arquivo.
+// Preencha o Client ID público depois de criar um OAuth Client no Google Cloud.
+// Nunca coloque senha, client secret, chave de API ou token neste arquivo.
 window.APP_CONFIG = {
-  microsoftClientId: ""
+  googleClientId: ""
 };

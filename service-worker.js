@@ -2,6 +2,7 @@ const CACHE_NAME = "prestacao-contas-v1";
 const APP_FILES = [
   "./",
   "./index.html",
+  "./config.js",
   "./manifest.webmanifest",
   "./icon.svg"
 ];

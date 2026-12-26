@@ -9,7 +9,7 @@
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <title>Prestação de Contas — Cartão Corporativo</title>
   <script src="./config.js" defer></script>
-  <script src="https://alcdn.msauth.net/browser/3.28.1/js/msal-browser.min.js" defer></script>
+  <script src="https://accounts.google.com/gsi/client" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@6/dist/tesseract.min.js" defer></script>
   <style>
     :root {
@@ -119,8 +119,8 @@
           <span class="hidden">Mês da prestação</span>
           <input id="monthFilter" type="month" aria-label="Mês da prestação">
         </label>
-        <button class="button" id="connectOneDrive" type="button">Conectar OneDrive</button>
-        <span id="onedriveStatus" class="help" style="max-width:135px;margin:0">Não conectado</span>
+        <button class="button" id="connectGoogleDrive" type="button">Conectar Google Drive</button>
+        <span id="driveStatus" class="help" style="max-width:135px;margin:0">Não conectado</span>
         <button class="button" id="exportPhotosTop" type="button">Baixar ZIP do mês</button>
         <button class="button primary" id="exportCsvTop" type="button">Exportar para Excel</button>
       </div>
@@ -212,7 +212,7 @@
     </div>
 
     <div class="notice">
-      <strong>Etapa de conexão pendente:</strong> esta versão de teste ainda guarda dados somente neste navegador; o OneDrive não está conectado. A leitura OCR ocorre no aparelho, mas os dados só serão compartilhados entre celular e computador depois de configurar a autorização do OneDrive.
+      <strong>Etapa de conexão pendente:</strong> esta versão de teste ainda guarda dados somente neste navegador; o Google Drive ainda não está conectado. A leitura OCR ocorre no aparelho, mas os dados só serão compartilhados entre celular e computador depois de configurar a autorização do Google.
     </div>
   </main>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -223,8 +223,9 @@
       const DB_VERSION = 1;
       const STORE = "expenses";
       let db;
-      let msalApp = null;
-      let msalAccount = null;
+      let googleAccessToken = null;
+      let googleRootFolderId = null;
+      let googleReceiptsFolderId = null;
       let currentPhoto = null;
       let editingId = null;
       let expenses = [];
@@ -298,6 +299,148 @@
           tx.oncomplete = resolve;
           tx.onerror = () => reject(tx.error);
         });
+      }
+      const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+      const DRIVE_API = "https://www.googleapis.com/drive/v3";
+      const DRIVE_UPLOAD = "https://www.googleapis.com/upload/drive/v3/files";
+      const appClientId = window.APP_CONFIG?.googleClientId || "";
+
+      function getGoogleToken() {
+        return new Promise((resolve, reject) => {
+          if (!appClientId) return reject(new Error("GOOGLE_CLIENT_ID_MISSING"));
+          if (!window.google?.accounts?.oauth2) return reject(new Error("GOOGLE_AUTH_LIBRARY_MISSING"));
+          const client = window.google.accounts.oauth2.initTokenClient({
+            client_id: appClientId,
+            scope: DRIVE_SCOPE,
+            callback: response => {
+              if (response.error) return reject(new Error(response.error));
+              googleAccessToken = response.access_token;
+              resolve(googleAccessToken);
+            },
+            error_callback: error => reject(new Error(error?.message || "Google login cancelled"))
+          });
+          client.requestAccessToken({prompt: googleAccessToken ? "" : "consent"});
+        });
+      }
+      async function driveFetch(url, options = {}) {
+        if (!googleAccessToken) throw new Error("GOOGLE_NOT_CONNECTED");
+        const headers = new Headers(options.headers || {});
+        headers.set("Authorization", `Bearer ${googleAccessToken}`);
+        const response = await fetch(url, {...options, headers});
+        if (!response.ok) {
+          const detail = await response.text().catch(() => "");
+          throw new Error(`Google Drive ${response.status}: ${detail.slice(0,240)}`);
+        }
+        return response;
+      }
+      async function findDriveChild(name, parentId, mimeType) {
+        const escaped = name.replace(/'/g, "\\'");
+        let q = `name='${escaped}' and trashed=false`;
+        if (parentId) q += ` and '${parentId}' in parents`;
+        if (mimeType) q += ` and mimeType='${mimeType}'`;
+        const url = `${DRIVE_API}/files?q=${encodeURIComponent(q)}&fields=files(id,name,mimeType,modifiedTime)&pageSize=100`;
+        const response = await driveFetch(url);
+        const data = await response.json();
+        return data.files || [];
+      }
+      async function ensureDriveFolder(name, parentId = null) {
+        const found = await findDriveChild(name, parentId, "application/vnd.google-apps.folder");
+        if (found.length) return found[0].id;
+        const metadata = {
+          name,
+          mimeType: "application/vnd.google-apps.folder",
+          ...(parentId ? {parents:[parentId]} : {})
+        };
+        const response = await driveFetch(`${DRIVE_API}/files?fields=id,name`, {
+          method:"POST",
+          headers:{"Content-Type":"application/json"},
+          body:JSON.stringify(metadata)
+        });
+        return (await response.json()).id;
+      }
+      async function uploadDriveFile(name, parentId, blob, mimeType) {
+        const existing = await findDriveChild(name, parentId);
+        const metadata = JSON.stringify({name, ...(parentId ? {parents:[parentId]} : {})});
+        const boundary = `expense-app-${crypto.randomUUID()}`;
+        const prefix = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n--${boundary}\r\nContent-Type: ${mimeType || "application/octet-stream"}\r\n\r\n`;
+        const suffix = `\r\n--${boundary}--`;
+        const body = new Blob([prefix, blob, suffix], {type:`multipart/related; boundary=${boundary}`});
+        const url = existing.length
+          ? `${DRIVE_UPLOAD}/${existing[0].id}?uploadType=multipart&fields=id,name,modifiedTime`
+          : `${DRIVE_UPLOAD}?uploadType=multipart&fields=id,name,modifiedTime`;
+        const response = await driveFetch(url, {
+          method: existing.length ? "PATCH" : "POST",
+          headers:{"Content-Type":`multipart/related; boundary=${boundary}`},
+          body
+        });
+        return response.json();
+      }
+      async function downloadDriveFile(name, parentId) {
+        const found = await findDriveChild(name, parentId);
+        if (!found.length) return null;
+        const response = await driveFetch(`${DRIVE_API}/files/${found[0].id}?alt=media`);
+        return response.blob();
+      }
+      function cloudRecord(record) {
+        const {photo, ...metadata} = record;
+        return {...metadata, photoName:photo instanceof Blob ? filenameFor(record) : (record.photoName || null)};
+      }
+      async function syncToGoogleDrive() {
+        if (!googleAccessToken) return;
+        googleRootFolderId = await ensureDriveFolder("Prestação de Contas");
+        googleReceiptsFolderId = await ensureDriveFolder("Comprovantes", googleRootFolderId);
+        for (const record of expenses) {
+          if (record.photo instanceof Blob) {
+            const name = filenameFor(record);
+            await uploadDriveFile(name, googleReceiptsFolderId, record.photo, record.photo.type || "application/octet-stream");
+            record.photoName = name;
+          }
+        }
+        const metadata = expenses.map(cloudRecord);
+        await uploadDriveFile("despesas.json", googleRootFolderId, new Blob([JSON.stringify(metadata,null,2)],{type:"application/json"}), "application/json");
+      }
+      async function syncFromGoogleDrive() {
+        googleRootFolderId = await ensureDriveFolder("Prestação de Contas");
+        googleReceiptsFolderId = await ensureDriveFolder("Comprovantes", googleRootFolderId);
+        const dataBlob = await downloadDriveFile("despesas.json", googleRootFolderId);
+        if (!dataBlob) {
+          if (expenses.length) await syncToGoogleDrive();
+          return;
+        }
+        const remote = await dataBlob.text().then(JSON.parse);
+        const localById = new Map(expenses.map(e => [Number(e.id), e]));
+        for (const item of remote) {
+          const local = localById.get(Number(item.id));
+          if (local && new Date(local.updatedAt || 0) > new Date(item.updatedAt || 0)) continue;
+          let photo = null;
+          if (item.photoName) photo = await downloadDriveFile(item.photoName, googleReceiptsFolderId);
+          await putRecord({...item, photo, ext:item.ext || "jpg"});
+        }
+        expenses = await allRecords();
+        render();
+        await syncToGoogleDrive();
+      }
+      async function connectGoogleDrive() {
+        const button = $("connectGoogleDrive");
+        button.disabled = true;
+        try {
+          await getGoogleToken();
+          await syncFromGoogleDrive();
+          $("driveStatus").textContent = "Conectado";
+          button.textContent = "Sincronizar Drive";
+          notify("Google Drive conectado e sincronizado.");
+        } catch (error) {
+          console.error(error);
+          if (error.message === "GOOGLE_CLIENT_ID_MISSING") {
+            notify("Falta configurar o Client ID no Google Cloud antes de conectar.");
+          } else if (error.message === "GOOGLE_AUTH_LIBRARY_MISSING") {
+            notify("O login Google não carregou. Confira sua conexão e tente novamente.");
+          } else {
+            notify("Não consegui conectar ao Google Drive. Confira o login e tente de novo.");
+          }
+        } finally {
+          button.disabled = false;
+        }
       }
       function nextId() {
         return expenses.reduce((max, e) => Math.max(max, Number(e.id) || 0), 0) + 1;
@@ -399,9 +542,15 @@
         if (!confirm(`Excluir a despesa ${id} e seu comprovante deste navegador?`)) return;
         await deleteRecord(id);
         expenses = await allRecords();
+        let synced = false;
+        if (googleAccessToken) {
+          try { await syncToGoogleDrive(); synced = true; }
+          catch (error) { console.error(error); notify("Excluída deste aparelho; não consegui sincronizar a exclusão com o Drive."); }
+        }
         render();
         if (editingId === id) resetForm();
-        notify(`Despesa ${id} excluída.`);
+        if (synced) notify(`Despesa ${id} excluída e sincronizada.`);
+        else if (!googleAccessToken) notify(`Despesa ${id} excluída deste aparelho.`);
       }
       function downloadBlob(blob, name) {
         const a = document.createElement("a");
@@ -627,16 +776,28 @@
         if (!record.photo) return notify("Anexe a foto do comprovante.");
         await putRecord(record);
         expenses = await allRecords();
+        let synced = false;
+        if (googleAccessToken) {
+          try {
+            await syncToGoogleDrive();
+            synced = true;
+          } catch (error) {
+            console.error(error);
+          }
+        }
         render();
         const savedId = record.id;
         resetForm();
-        notify(`Despesa ${savedId} salva com o comprovante.`);
+        notify(synced
+          ? `Despesa ${savedId} salva e sincronizada no Google Drive.`
+          : `Despesa ${savedId} salva neste aparelho${googleAccessToken ? "; sincronização pendente." : "."}`);
       });
       $("cancelEdit").addEventListener("click", resetForm);
       $("exportCsv").addEventListener("click", exportCsv);
       $("exportCsvTop").addEventListener("click", exportCsv);
       $("exportPhotosTop").addEventListener("click", downloadMonthlyZip);
       $("readReceipt").addEventListener("click", readReceipt);
+      $("connectGoogleDrive").addEventListener("click", connectGoogleDrive);
 
       (async () => {
         try {
