@@ -6,7 +6,7 @@ Protótipo responsivo para despesas, comprovantes, OCR local e exportação mens
 
 1. Capturar/selecionar a foto do recibo.
 2. Tentar ler data, valor, NF, tipo e cidade no aparelho; conferir os campos antes de salvar.
-3. Atribuir ID automático e sugerir `ID_TIPO.extensão`.
+3. Atribuir IDs `01`, `02`... por mês, em ordem de data, e nomear comprovantes `ID_TIPO.extensão`.
 4. Conectar o Google Drive e sincronizar os registros/imagens entre dispositivos.
 5. Gerar ZIP mensal com CSV e comprovantes.
 

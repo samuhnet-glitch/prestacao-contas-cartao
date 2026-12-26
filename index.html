@@ -136,13 +136,13 @@
       <section class="card form-card">
         <div class="card-head">
           <h2 id="formTitle">Nova despesa</h2>
-          <span class="type-pill" id="idLabel">ID 1</span>
+          <span class="type-pill" id="idLabel">ID 01</span>
         </div>
         <form class="form-body" id="expenseForm">
           <div class="grid">
             <div class="field">
               <label for="expenseId">ID</label>
-              <input id="expenseId" type="number" readonly>
+              <input id="expenseId" type="text" readonly>
             </div>
             <div class="field">
               <label for="date">Data *</label>
@@ -182,7 +182,7 @@
               <div class="file-box">
                 <input id="receipt" type="file" accept="image/*" capture="environment">
                 <div class="help">No celular, você pode abrir a câmera. A leitura do texto será feita no aparelho; confira os campos antes de salvar.</div>
-                <div class="file-name" id="filenamePreview">Ex.: 1_ALMOCO.jpg</div>
+                <div class="file-name" id="filenamePreview">Ex.: 01_ALMOCO.jpg</div>
                 <div class="ocr-row">
                   <button class="mini" id="readReceipt" type="button">Ler comprovante</button>
                   <span class="ocr-status" id="ocrStatus" aria-live="polite"></span>
@@ -212,7 +212,7 @@
     </div>
 
     <div class="notice">
-      <strong>Etapa de conexão pendente:</strong> esta versão de teste ainda guarda dados somente neste navegador; o Google Drive ainda não está conectado. A leitura OCR ocorre no aparelho, mas os dados só serão compartilhados entre celular e computador depois de configurar a autorização do Google.
+      <strong>Numeração mensal:</strong> os IDs seguem a data da despesa e reiniciam em 01 a cada mês. Ao inserir uma despesa anterior, os IDs seguintes são reorganizados automaticamente.
     </div>
   </main>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -220,8 +220,9 @@
     (() => {
       "use strict";
       const DB_NAME = "prestacao-contas-cartao";
-      const DB_VERSION = 1;
-      const STORE = "expenses";
+       const DB_VERSION = 2;
+       const STORE = "expenses-v2";
+       const LEGACY_STORE = "expenses";
       let db;
       let googleAccessToken = null;
       let googleRootFolderId = null;
@@ -255,7 +256,9 @@
         if (match) return match[1].toLowerCase();
         return ({ "image/jpeg":"jpg", "image/png":"png", "image/webp":"webp", "image/heic":"heic", "image/heif":"heif" })[mime] || "jpg";
       };
-      const filenameFor = (entry) => `${entry.id}_${cleanType(entry.type)}.${entry.ext || "jpg"}`;
+      const paddedId = (entry) => String(Number(entry.id) || 0).padStart(2, "0");
+      const filenameFor = (entry) => `${paddedId(entry)}_${cleanType(entry.type)}.${entry.ext || "jpg"}`;
+      const driveFilenameFor = (entry) => `${entry.date?.slice(0,7) || "sem-data"}_${filenameFor(entry)}`;
       const parseMoney = (raw) => {
         let s = String(raw).trim().replace(/\s/g, "").replace(/^R\$/i, "");
         if (!s) return null;
@@ -268,9 +271,31 @@
       function openDb() {
         return new Promise((resolve, reject) => {
           const req = indexedDB.open(DB_NAME, DB_VERSION);
-          req.onupgradeneeded = () => {
-            const store = req.result.createObjectStore(STORE, { keyPath: "id" });
-            store.createIndex("date", "date", { unique: false });
+          req.onupgradeneeded = (event) => {
+            const database = req.result;
+            const tx = req.transaction;
+            if (event.oldVersion === 0) {
+              const store = database.createObjectStore(STORE, { keyPath: "uid" });
+              store.createIndex("date", "date", { unique: false });
+              return;
+            }
+            if (event.oldVersion < 2) {
+              const nextStore = database.createObjectStore(STORE, { keyPath: "uid" });
+              nextStore.createIndex("date", "date", { unique: false });
+              const oldStore = tx.objectStore(LEGACY_STORE);
+              const cursorRequest = oldStore.openCursor();
+              cursorRequest.onsuccess = () => {
+                const cursor = cursorRequest.result;
+                if (!cursor) {
+                  database.deleteObjectStore(LEGACY_STORE);
+                  return;
+                }
+                const record = cursor.value;
+                record.uid = record.uid || `legacy-${record.id}`;
+                nextStore.put(record);
+                cursor.continue();
+              };
+            }
           };
           req.onsuccess = () => resolve(req.result);
           req.onerror = () => reject(req.error);
@@ -279,7 +304,7 @@
       function allRecords() {
         return new Promise((resolve, reject) => {
           const req = db.transaction(STORE, "readonly").objectStore(STORE).getAll();
-          req.onsuccess = () => resolve(req.result.sort((a,b) => a.id - b.id));
+          req.onsuccess = () => resolve(req.result.sort(compareRecords));
           req.onerror = () => reject(req.error);
         });
       }
@@ -292,12 +317,40 @@
           tx.onabort = () => reject(tx.error);
         });
       }
-      function deleteRecord(id) {
+      function deleteRecord(uid) {
         return new Promise((resolve, reject) => {
           const tx = db.transaction(STORE, "readwrite");
-          tx.objectStore(STORE).delete(id);
+          tx.objectStore(STORE).delete(uid);
           tx.oncomplete = resolve;
           tx.onerror = () => reject(tx.error);
+        });
+      }
+      function compareRecords(a, b) {
+        return String(a.date || "").localeCompare(String(b.date || "")) ||
+          (Number(a.id) || 0) - (Number(b.id) || 0) ||
+          String(a.uid || "").localeCompare(String(b.uid || ""));
+      }
+      function resequenceExpenses() {
+        const counts = new Map();
+        expenses.sort((a,b) => String(a.date || "").localeCompare(String(b.date || "")) ||
+          String(a.createdAt || "").localeCompare(String(b.createdAt || "")) ||
+          String(a.uid || "").localeCompare(String(b.uid || "")));
+        for (const entry of expenses) {
+          if (!entry.uid) entry.uid = `legacy-${entry.id}`;
+          const month = entry.date?.slice(0,7) || "sem-data";
+          const next = (counts.get(month) || 0) + 1;
+          counts.set(month, next);
+          entry.id = next;
+        }
+      }
+      function persistAllRecords() {
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction(STORE, "readwrite");
+          const store = tx.objectStore(STORE);
+          for (const record of expenses) store.put(record);
+          tx.oncomplete = resolve;
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error);
         });
       }
       const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
@@ -382,7 +435,7 @@
       }
       function cloudRecord(record) {
         const {photo, ...metadata} = record;
-        return {...metadata, photoName:photo instanceof Blob ? filenameFor(record) : (record.photoName || null)};
+        return {...metadata, photoName:photo instanceof Blob ? driveFilenameFor(record) : (record.photoName || null)};
       }
       async function syncToGoogleDrive() {
         if (!googleAccessToken) return;
@@ -390,7 +443,7 @@
         googleReceiptsFolderId = await ensureDriveFolder("Comprovantes", googleRootFolderId);
         for (const record of expenses) {
           if (record.photo instanceof Blob) {
-            const name = filenameFor(record);
+            const name = driveFilenameFor(record);
             await uploadDriveFile(name, googleReceiptsFolderId, record.photo, record.photo.type || "application/octet-stream");
             record.photoName = name;
           }
@@ -407,15 +460,18 @@
           return;
         }
         const remote = await dataBlob.text().then(JSON.parse);
-        const localById = new Map(expenses.map(e => [Number(e.id), e]));
+        const localById = new Map(expenses.map(e => [e.uid || `legacy-${e.id}`, e]));
         for (const item of remote) {
-          const local = localById.get(Number(item.id));
+          const uid = item.uid || `legacy-${item.id}`;
+          const local = localById.get(uid);
           if (local && new Date(local.updatedAt || 0) > new Date(item.updatedAt || 0)) continue;
           let photo = null;
           if (item.photoName) photo = await downloadDriveFile(item.photoName, googleReceiptsFolderId);
-          await putRecord({...item, photo, ext:item.ext || "jpg"});
+          await putRecord({...item, uid, photo, ext:item.ext || "jpg"});
         }
         expenses = await allRecords();
+        resequenceExpenses();
+        await persistAllRecords();
         render();
         await syncToGoogleDrive();
       }
@@ -441,8 +497,9 @@
           button.disabled = false;
         }
       }
-      function nextId() {
-        return expenses.reduce((max, e) => Math.max(max, Number(e.id) || 0), 0) + 1;
+      function nextId(date = $("date").value, excludeUid = editingId) {
+        const month = date?.slice(0,7);
+        return expenses.filter(e => e.uid !== excludeUid && e.date?.startsWith(month) && e.date <= date).length + 1;
       }
       function notify(text) {
         const el = $("toast");
@@ -452,7 +509,7 @@
         toastTimer = setTimeout(() => el.classList.remove("show"), 3000);
       }
       function render() {
-        expenses.sort((a,b) => a.id - b.id);
+        expenses.sort(compareRecords);
         const total = expenses.reduce((sum,e) => sum + (Number(e.amountCents)||0), 0);
         const withPhoto = expenses.filter(e => e.photo instanceof Blob).length;
         $("statCount").textContent = expenses.length;
@@ -467,7 +524,7 @@
         }
         const rows = expenses.map(e => `
           <tr>
-            <td><span class="id-badge">${e.id}</span></td>
+            <td><span class="id-badge">${paddedId(e)}</span></td>
             <td>${esc(dateDisplay(e.date))}</td>
             <td>${esc(e.description)}</td>
             <td class="amount">${esc(money(e.amountCents))}</td>
@@ -476,31 +533,32 @@
             <td>${esc(e.city)}</td>
             <td>${esc(e.justification || "—")}</td>
             <td><div class="actions">
-              ${e.photo instanceof Blob ? `<button class="mini" data-photo="${e.id}" type="button">Foto</button>` : ""}
-              <button class="mini" data-edit="${e.id}" type="button">Editar</button>
-              <button class="mini" data-delete="${e.id}" type="button" aria-label="Excluir despesa ${e.id}">Excluir</button>
+              ${e.photo instanceof Blob ? `<button class="mini" data-photo="${esc(e.uid)}" type="button">Foto</button>` : ""}
+              <button class="mini" data-edit="${esc(e.uid)}" type="button">Editar</button>
+              <button class="mini" data-delete="${esc(e.uid)}" type="button" aria-label="Excluir despesa ${paddedId(e)}">Excluir</button>
             </div></td>
           </tr>`).join("");
         $("tableContainer").innerHTML = `<table><thead><tr>
           <th>ID</th><th>Data</th><th>Descrição</th><th class="amount">Valor (R$)</th><th>NF</th><th>Tipo</th><th>Cidade</th><th>Justificativa</th><th>Ações</th>
         </tr></thead><tbody>${rows}</tbody></table>`;
-        $("tableContainer").querySelectorAll("[data-edit]").forEach(b => b.addEventListener("click", () => startEdit(Number(b.dataset.edit))));
-        $("tableContainer").querySelectorAll("[data-delete]").forEach(b => b.addEventListener("click", () => removeExpense(Number(b.dataset.delete))));
-        $("tableContainer").querySelectorAll("[data-photo]").forEach(b => b.addEventListener("click", () => downloadPhoto(Number(b.dataset.photo))));
+        $("tableContainer").querySelectorAll("[data-edit]").forEach(b => b.addEventListener("click", () => startEdit(b.dataset.edit)));
+        $("tableContainer").querySelectorAll("[data-delete]").forEach(b => b.addEventListener("click", () => removeExpense(b.dataset.delete)));
+        $("tableContainer").querySelectorAll("[data-photo]").forEach(b => b.addEventListener("click", () => downloadPhoto(b.dataset.photo)));
       }
       function setFilename() {
-        const id = editingId ?? nextId();
+        const entry = editingId ? expenses.find(e => e.uid === editingId) : null;
+        const id = entry?.date === $("date").value ? entry.id : nextId($("date").value, editingId);
         const type = $("type").value;
         const file = $("receipt").files[0];
-        const ext = file ? extFor(file.type, file.name) : (expenses.find(e=>e.id===editingId)?.ext || "jpg");
-        $("filenamePreview").textContent = `${id}_${cleanType(type)}.${ext}`;
-        $("idLabel").textContent = `ID ${id}`;
+        const ext = file ? extFor(file.type, file.name) : (entry?.ext || "jpg");
+        $("filenamePreview").textContent = `${String(id).padStart(2,"0")}_${cleanType(type)}.${ext}`;
+        $("expenseId").value = String(id).padStart(2,"0");
+        $("idLabel").textContent = `ID ${String(id).padStart(2,"0")}`;
       }
       function resetForm() {
         editingId = null;
         currentPhoto = null;
         $("expenseForm").reset();
-        $("expenseId").value = nextId();
         $("date").value = today();
         $("formTitle").textContent = "Nova despesa";
         $("saveButton").textContent = "Salvar despesa";
@@ -509,12 +567,11 @@
         $("photoPreview").removeAttribute("src");
         setFilename();
       }
-      function startEdit(id) {
-        const e = expenses.find(x => x.id === id);
+      function startEdit(uid) {
+        const e = expenses.find(x => x.uid === uid);
         if (!e) return;
-        editingId = id;
+        editingId = uid;
         currentPhoto = e.photo || null;
-        $("expenseId").value = e.id;
         $("date").value = e.date;
         $("description").value = e.description;
         $("amount").value = (e.amountCents / 100).toFixed(2).replace(".", ",");
@@ -523,7 +580,7 @@
         $("city").value = e.city;
         $("justification").value = e.justification || "";
         $("receipt").value = "";
-        $("formTitle").textContent = `Editar despesa ${id}`;
+        $("formTitle").textContent = `Editar despesa ${paddedId(e)}`;
         $("saveButton").textContent = "Salvar alterações";
         $("cancelEdit").classList.remove("hidden");
         if (e.photo instanceof Blob) {
@@ -534,22 +591,28 @@
           $("photoPreview").style.display = "none";
           $("filenamePreview").textContent = "Sem foto anexada";
         }
-        $("idLabel").textContent = `ID ${id}`;
+        $("idLabel").textContent = `ID ${paddedId(e)}`;
+        $("expenseId").value = paddedId(e);
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
-      async function removeExpense(id) {
-        if (!confirm(`Excluir a despesa ${id} e seu comprovante deste navegador?`)) return;
-        await deleteRecord(id);
+      async function removeExpense(uid) {
+        const entry = expenses.find(e => e.uid === uid);
+        if (!entry) return;
+        const removedId = paddedId(entry);
+        if (!confirm(`Excluir a despesa ${removedId} e seu comprovante deste navegador?`)) return;
+        await deleteRecord(uid);
         expenses = await allRecords();
+        resequenceExpenses();
+        await persistAllRecords();
         let synced = false;
         if (googleAccessToken) {
           try { await syncToGoogleDrive(); synced = true; }
           catch (error) { console.error(error); notify("Excluída deste aparelho; não consegui sincronizar a exclusão com o Drive."); }
         }
         render();
-        if (editingId === id) resetForm();
-        if (synced) notify(`Despesa ${id} excluída e sincronizada.`);
-        else if (!googleAccessToken) notify(`Despesa ${id} excluída deste aparelho.`);
+        if (editingId === uid) resetForm();
+        if (synced) notify(`Despesa ${removedId} excluída e sincronizada.`);
+        else if (!googleAccessToken) notify(`Despesa ${removedId} excluída deste aparelho.`);
       }
       function downloadBlob(blob, name) {
         const a = document.createElement("a");
@@ -561,8 +624,8 @@
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1500);
       }
-      function downloadPhoto(id) {
-        const e = expenses.find(x => x.id === id);
+      function downloadPhoto(uid) {
+        const e = expenses.find(x => x.uid === uid);
         if (e?.photo instanceof Blob) downloadBlob(e.photo, filenameFor(e));
       }
       function exportCsv() {
@@ -572,7 +635,7 @@
         for (const e of expenses) {
           const value = (e.amountCents / 100).toFixed(2).replace(".", ",");
           lines.push([
-            e.id, dateDisplay(e.date), e.description, value, e.invoice || "",
+            paddedId(e), dateDisplay(e.date), e.description, value, e.invoice || "",
             e.type, e.city, e.justification || ""
           ].map(csvCell).join(";"));
         }
@@ -666,7 +729,7 @@
         const lines = [header.map(csvCell).join(";")];
         for (const e of selected) {
           lines.push([
-            e.id, dateDisplay(e.date), e.description,
+            paddedId(e), dateDisplay(e.date), e.description,
             (e.amountCents / 100).toFixed(2).replace(".", ","),
             e.invoice || "", e.type, e.city, e.justification || ""
           ].map(csvCell).join(";"));
@@ -739,6 +802,8 @@
       }
 
       $("type").addEventListener("input", setFilename);
+      $("date").addEventListener("input", setFilename);
+      $("date").addEventListener("change", setFilename);
       $("receipt").addEventListener("change", () => {
         const file = $("receipt").files[0];
         if (file && !file.type.startsWith("image/")) {
@@ -757,11 +822,13 @@
         const amountCents = parseMoney($("amount").value);
         if (!amountCents) return notify("Informe um valor válido maior que zero.");
         if (!editingId && !$("receipt").files[0]) return notify("Anexe a foto do comprovante.");
-        const previous = editingId ? expenses.find(e=>e.id===editingId) : null;
+        const previous = editingId ? expenses.find(e=>e.uid===editingId) : null;
         const photoFile = $("receipt").files[0];
+        const date = $("date").value;
         const record = {
-          id: editingId ?? nextId(),
-          date: $("date").value,
+          uid: previous?.uid || crypto.randomUUID(),
+          id: nextId(date, editingId),
+          date,
           description: $("description").value.trim(),
           amountCents,
           invoice: $("invoice").value.trim(),
@@ -770,11 +837,14 @@
           justification: $("justification").value.trim(),
           photo: photoFile || currentPhoto || null,
           ext: photoFile ? extFor(photoFile.type, photoFile.name) : (previous?.ext || "jpg"),
+          createdAt: previous?.createdAt || new Date().toISOString(),
           updatedAt: new Date().toISOString()
         };
         if (!record.photo) return notify("Anexe a foto do comprovante.");
         await putRecord(record);
         expenses = await allRecords();
+        resequenceExpenses();
+        await persistAllRecords();
         let synced = false;
         if (googleAccessToken) {
           try {
@@ -785,7 +855,7 @@
           }
         }
         render();
-        const savedId = record.id;
+        const savedId = paddedId(record);
         resetForm();
         notify(synced
           ? `Despesa ${savedId} salva e sincronizada no Google Drive.`
@@ -802,6 +872,8 @@
         try {
           db = await openDb();
           expenses = await allRecords();
+          resequenceExpenses();
+          await persistAllRecords();
           $("monthFilter").value = today().slice(0,7);
           resetForm();
           render();
