@@ -13,6 +13,7 @@
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@6/dist/tesseract.min.js" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
   <style>
+    *, *::before, *::after { box-sizing: border-box; }
     :root {
       color-scheme: light;
       --ink: #17312d;
@@ -48,7 +49,7 @@
     .stat-label { font-size: 12px; color: var(--muted); font-weight: 650; text-transform: uppercase; letter-spacing: .06em; }
     .stat-value { font-size: 24px; font-weight: 750; letter-spacing: -.04em; margin-top: 6px; }
     .dashboard-card { margin-bottom: 18px; }
-    .dashboard-controls { display: flex; align-items: end; gap: 8px; }
+    .dashboard-controls { display: flex; align-items: end; gap: 8px; flex-wrap: wrap; }
     .period-field { display: block; min-width: 92px; margin: 0; }
     .period-field span { display: block; font-size: 9px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 4px; }
     .period-field input, .period-field select { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; background: #fff; color: var(--ink); font-size: 11px; }
@@ -71,7 +72,7 @@
     .dashboard-item .amount { font-size: 12px; font-weight: 750; white-space: nowrap; }
     .dashboard-empty { text-align: center; color: var(--muted); padding: 22px 12px; font-size: 12px; }
     .layout { display: grid; grid-template-columns: minmax(290px,370px) minmax(0,1fr); gap: 18px; align-items: start; }
-    .card { background: var(--paper); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 24px #183c3210; }
+    .card { min-width: 0; background: var(--paper); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 24px #183c3210; }
     .card-head { padding: 18px 20px 14px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     .card-head h2 { font-size: 16px; margin: 0; letter-spacing: -.02em; }
     .form-body { padding: 18px 20px 20px; }
@@ -92,7 +93,7 @@
     .ocr-status { color: var(--muted); font-size: 11px; min-height: 16px; }
     .form-actions { display: flex; gap: 9px; margin-top: 17px; }
     .form-actions .button { flex: 1; }
-    .table-wrap { overflow: auto; }
+    .table-wrap { min-width: 0; max-width: 100%; overflow: auto; overscroll-behavior-inline: contain; }
     table { border-collapse: collapse; width: 100%; min-width: 960px; }
     th, td { border-bottom: 1px solid #e8efec; padding: 12px 12px; text-align: left; font-size: 12px; vertical-align: top; }
     th { color: #526761; background: #f8fbf9; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; position: sticky; top: 0; z-index: 1; }
@@ -119,6 +120,7 @@
       .shell { padding: 20px 12px 35px; }
       header { align-items: flex-start; flex-direction: column; }
       .top-actions { justify-content: flex-start; }
+      .grid { grid-template-columns: minmax(0,1fr); }
       .stats { gap: 7px; }
       .stat { padding: 12px; }
       .stat-value { font-size: 18px; }
@@ -129,6 +131,19 @@
       .dashboard-summary { gap: 7px; }
       .dashboard-metric { padding: 10px; }
       .dashboard-metric strong { font-size: 16px; }
+      .card-head { flex-wrap: wrap; }
+      .table-foot { flex-wrap: wrap; }
+      .table-wrap { overflow: visible; }
+      table { display: block; width: 100%; min-width: 0; }
+      thead { display: none; }
+      tbody { display: grid; gap: 10px; padding: 10px; }
+      tbody tr { display: block; min-width: 0; padding: 5px 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+      tbody td { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; border-bottom: 1px solid #edf2ef; padding: 9px 0; font-size: 12px; text-align: right; overflow-wrap: anywhere; }
+      tbody td::before { content: attr(data-label); flex: 0 0 42%; color: var(--muted); font-size: 10px; font-weight: 700; text-align: left; }
+      tbody td:last-child { display: block; border-bottom: 0; }
+      tbody td:last-child::before { display: block; margin-bottom: 7px; }
+      tbody td.amount { text-align: right; }
+      .actions { justify-content: flex-end; flex-wrap: wrap; }
     }
   </style>
 </head>
@@ -608,16 +623,16 @@
         }
         const rows = expenses.map(e => `
           <tr>
-            <td><span class="id-badge">${paddedId(e)}</span></td>
-            <td>${esc(dateDisplay(e.launchDate || e.date))}</td>
-            <td>${esc(dateDisplay(e.date))}</td>
-            <td>${esc(e.description)}</td>
-            <td class="amount">${esc(money(e.amountCents))}</td>
-            <td>${esc(e.invoice || "—")}</td>
-            <td><span class="type-pill">${esc(e.type)}</span></td>
-            <td>${esc(e.city)}</td>
-            <td>${esc(e.justification || "—")}</td>
-            <td><div class="actions">
+            <td data-label="ID"><span class="id-badge">${paddedId(e)}</span></td>
+            <td data-label="Data de lançamento">${esc(dateDisplay(e.launchDate || e.date))}</td>
+            <td data-label="Data de consumo">${esc(dateDisplay(e.date))}</td>
+            <td data-label="Descrição">${esc(e.description)}</td>
+            <td data-label="Valor" class="amount">${esc(money(e.amountCents))}</td>
+            <td data-label="NF">${esc(e.invoice || "—")}</td>
+            <td data-label="Tipo"><span class="type-pill">${esc(e.type)}</span></td>
+            <td data-label="Cidade">${esc(e.city)}</td>
+            <td data-label="Justificativa">${esc(e.justification || "—")}</td>
+            <td data-label="Ações"><div class="actions">
               ${e.photo instanceof Blob ? `<button class="mini" data-photo="${esc(e.uid)}" type="button">Foto</button>` : ""}
               <button class="mini" data-edit="${esc(e.uid)}" type="button">Editar</button>
               <button class="mini" data-delete="${esc(e.uid)}" type="button" aria-label="Excluir despesa ${paddedId(e)}">Excluir</button>
