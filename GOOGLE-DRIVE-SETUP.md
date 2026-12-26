@@ -16,7 +16,8 @@ O app é uma página estática hospedada no GitHub Pages. O login usa Google Ide
 - O escopo é `https://www.googleapis.com/auth/drive.file`, limitado aos arquivos criados pelo próprio app ou escolhidos pelo usuário.
 - O app cria `Meu Drive/Prestação de Contas/` e uma subpasta `Comprovantes/`.
 - O reconhecimento OCR é executado no navegador. A imagem original só é enviada ao Google Drive quando você autorizar a conexão para armazená-la/sincronizá-la.
-- A autorização é feita no popup oficial do Google. Não compartilhe senha nem token.
+- A autorização é feita no popup oficial do Google. O app não guarda sua senha; no aparelho, guarda apenas um indicador de que a autorização já foi feita e solicita tokens temporários quando você sincroniza.
+- Depois da primeira autorização, o botão passa a se chamar **Sincronizar**. Se a sessão Google expirar, você sair da conta ou o Google exigir nova autenticação, poderá ser necessário entrar novamente. Cada aparelho é autorizado separadamente.
 
 ## Ainda pendente de validação
 

@@ -280,6 +280,10 @@
        const LEGACY_STORE = "expenses";
       let db;
       let googleAccessToken = null;
+      let googleDriveAuthorized = (() => {
+        try { return localStorage.getItem("prestacao-contas-google-drive-authorized") === "true"; }
+        catch { return false; }
+      })();
       let googleRootFolderId = null;
       let googleReceiptsFolderId = null;
       let currentPhoto = null;
@@ -436,11 +440,13 @@
             callback: response => {
               if (response.error) return reject(new Error(response.error));
               googleAccessToken = response.access_token;
+              googleDriveAuthorized = true;
+              try { localStorage.setItem("prestacao-contas-google-drive-authorized", "true"); } catch {}
               resolve(googleAccessToken);
             },
             error_callback: error => reject(new Error(error?.message || "Google login cancelled"))
           });
-          client.requestAccessToken({prompt: googleAccessToken ? "" : "consent"});
+          client.requestAccessToken({prompt: googleDriveAuthorized ? "" : "consent"});
         });
       }
       async function driveFetch(url, options = {}) {
@@ -551,7 +557,7 @@
           await getGoogleToken();
           await syncFromGoogleDrive();
           $("driveStatus").textContent = "Conectado";
-          button.textContent = "Sincronizar Drive";
+          button.textContent = "Sincronizar";
           notify("Google Drive conectado e sincronizado.");
         } catch (error) {
           console.error(error);
@@ -1016,6 +1022,10 @@
       $("exportPhotosTop").addEventListener("click", downloadMonthlyZip);
       $("readReceipt").addEventListener("click", readReceipt);
       $("connectGoogleDrive").addEventListener("click", connectGoogleDrive);
+      if (googleDriveAuthorized) {
+        $("connectGoogleDrive").textContent = "Sincronizar";
+        $("driveStatus").textContent = "Autorizado neste aparelho";
+      }
 
       (async () => {
         try {
