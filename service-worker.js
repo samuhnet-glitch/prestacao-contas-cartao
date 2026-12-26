@@ -1,4 +1,4 @@
-const CACHE_NAME = "prestacao-contas-v5";
+const CACHE_NAME = "prestacao-contas-v6";
 const APP_FILES = [
   "./",
   "./index.html",

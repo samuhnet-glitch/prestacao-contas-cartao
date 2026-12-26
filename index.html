@@ -774,18 +774,21 @@
         if (e?.photo instanceof Blob) downloadBlob(e.photo, filenameFor(e));
       }
       function exportCsv() {
-        if (!expenses.length) return notify("Cadastre uma despesa antes de exportar.");
+        const month = $("monthFilter").value;
+        if (!month) return notify("Escolha o mês da prestação.");
+        const selected = expenses.filter(e => e.date?.startsWith(month));
+        if (!selected.length) return notify("Não há despesas neste mês para exportar.");
         const header = ["ID","Data","Descrição","Valor (R$)","NF","TIPO","CIDADE","JUSTIFICATIVA"];
         const lines = [header.map(csvCell).join(";")];
-        for (const e of expenses) {
+        for (const e of selected) {
           const value = (e.amountCents / 100).toFixed(2).replace(".", ",");
           lines.push([
             paddedId(e), dateDisplay(e.date), e.description, value, e.invoice || "",
             e.type, e.city, e.justification || ""
           ].map(csvCell).join(";"));
         }
-        downloadBlob(new Blob(["\uFEFF" + lines.join("\r\n")], {type:"text/csv;charset=utf-8"}), `prestacao-de-contas-${today()}.csv`);
-        notify("Planilha CSV exportada; abra no Excel.");
+        downloadBlob(new Blob(["\uFEFF" + lines.join("\r\n")], {type:"text/csv;charset=utf-8"}), `prestacao-de-contas-${month}.csv`);
+        notify(`Planilha de ${month} exportada; abra no Excel.`);
       }
       function crc32(bytes) {
         let crc = -1;
