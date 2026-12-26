@@ -303,10 +303,9 @@
       const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
       const DRIVE_API = "https://www.googleapis.com/drive/v3";
       const DRIVE_UPLOAD = "https://www.googleapis.com/upload/drive/v3/files";
-      const appClientId = window.APP_CONFIG?.googleClientId || "";
-
       function getGoogleToken() {
         return new Promise((resolve, reject) => {
+          const appClientId = window.APP_CONFIG?.googleClientId || "";
           if (!appClientId) return reject(new Error("GOOGLE_CLIENT_ID_MISSING"));
           if (!window.google?.accounts?.oauth2) return reject(new Error("GOOGLE_AUTH_LIBRARY_MISSING"));
           const client = window.google.accounts.oauth2.initTokenClient({
