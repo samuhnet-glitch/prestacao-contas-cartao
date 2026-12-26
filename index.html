@@ -39,6 +39,8 @@
     h1 { font-size: clamp(21px,3vw,29px); line-height: 1.15; margin: 0; letter-spacing: -.04em; }
     .subtitle { color: var(--muted); margin-top: 5px; font-size: 14px; }
     .top-actions { display: flex; gap: 9px; flex-wrap: wrap; justify-content: flex-end; }
+    .zip-result { margin: -8px 0 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 11px; background: #f7faf8; }
+    .zip-result p { margin: 0 0 8px; color: var(--muted); font-size: 12px; }
     .button { border: 1px solid var(--line); color: var(--ink); background: #fff; padding: 10px 14px; border-radius: 10px; font-weight: 650; font-size: 13px; transition: .15s ease; }
     .button:hover { border-color: #9fbab1; transform: translateY(-1px); }
     .button.primary { background: var(--green); border-color: var(--green); color: #fff; }
@@ -168,6 +170,10 @@
         <button class="button primary" id="exportCsvTop" type="button">Exportar para Excel</button>
       </div>
     </header>
+    <section class="zip-result hidden" id="zipResult" aria-live="polite">
+      <p id="zipStatus">ZIP pronto.</p>
+      <button class="button primary" id="saveZipButton" type="button">Salvar / compartilhar ZIP</button>
+    </section>
 
     <section class="stats" aria-label="Resumo">
       <div class="stat"><div class="stat-label">Despesas registradas</div><div class="stat-value" id="statCount">0</div></div>
@@ -298,6 +304,7 @@
        const LEGACY_STORE = "expenses";
       let db;
       let googleAccessToken = null;
+      let pendingZip = null;
       let googleDriveAuthorized = (() => {
         try { return localStorage.getItem("prestacao-contas-google-drive-authorized") === "true"; }
         catch { return false; }
@@ -912,9 +919,40 @@
           name:`prestacao-de-contas-${month}.csv`,
           blob:new Blob(["\uFEFF" + lines.join("\r\n")], {type:"text/csv;charset=utf-8"})
         });
-        const zip = await makeZip(entries);
-        downloadBlob(zip, `prestacao-de-contas-${month}.zip`);
-        notify(`ZIP de ${month} pronto: planilha e ${entries.length - 1} comprovante(s).`);
+        const button = $("exportPhotosTop");
+        button.disabled = true;
+        $("zipResult").classList.add("hidden");
+        notify("Preparando o ZIP do mês…");
+        try {
+          const zip = await makeZip(entries);
+          pendingZip = {blob:zip, name:`prestacao-de-contas-${month}.zip`};
+          $("zipStatus").textContent = `ZIP de ${month} pronto: planilha e ${entries.length - 1} comprovante(s). Toque para salvar.`;
+          $("zipResult").classList.remove("hidden");
+          notify("ZIP pronto. Toque em “Salvar / compartilhar ZIP”.");
+        } catch (error) {
+          console.error("Falha ao montar ZIP mensal", error);
+          $("zipStatus").textContent = "Não consegui montar o ZIP. Tente novamente ou exporte a planilha separadamente.";
+          $("zipResult").classList.remove("hidden");
+          notify("Falha ao preparar o ZIP. Confira o aviso na tela e tente novamente.");
+        } finally {
+          button.disabled = false;
+        }
+      }
+      async function saveReadyZip() {
+        if (!pendingZip) return notify("Gere o ZIP do mês primeiro.");
+        const file = new File([pendingZip.blob], pendingZip.name, {type:"application/zip"});
+        if (navigator.canShare?.({files:[file]})) {
+          try {
+            await navigator.share({files:[file], title:pendingZip.name});
+            notify("ZIP enviado ao menu de compartilhamento.");
+            return;
+          } catch (error) {
+            if (error?.name === "AbortError") return;
+            console.warn("Compartilhamento do ZIP indisponível; tentando baixar", error);
+          }
+        }
+        downloadBlob(pendingZip.blob, pendingZip.name);
+        notify(`Baixando ${pendingZip.name}.`);
       }
       function parseReceiptText(rawText) {
         const text = String(rawText || "").replace(/\r/g, "\n");
@@ -1172,6 +1210,7 @@
       $("exportCsv").addEventListener("click", exportCsv);
       $("exportCsvTop").addEventListener("click", exportCsv);
       $("exportPhotosTop").addEventListener("click", downloadMonthlyZip);
+      $("saveZipButton").addEventListener("click", saveReadyZip);
       $("readReceipt").addEventListener("click", readReceipt);
       $("connectGoogleDrive").addEventListener("click", connectGoogleDrive);
       if (googleDriveAuthorized) {
