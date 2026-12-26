@@ -5,7 +5,7 @@ Protótipo responsivo para despesas, comprovantes, OCR local e exportação mens
 ## Recursos
 
 1. Tirar uma foto, escolher uma imagem da galeria ou anexar um PDF (inclusive recebido pelo menu Compartilhar do WhatsApp em dispositivos compatíveis).
-2. O app inicia a leitura local automaticamente. Em PDF, tenta extrair o texto e aplica OCR nas páginas escaneadas; confira data de consumo, valor, NF, tipo e cidade antes de salvar. Os comprovantes são nomeados com ID primeiro e tipo de gasto em seguida.
+2. O app inicia a leitura local automaticamente. Em PDF, tenta extrair o texto e aplica OCR nas páginas escaneadas. A leitura sugere estabelecimento, data, valor, número da nota (ou “RECIBO”), cidade e tipo pelos itens/descrição da compra, não pelo cabeçalho. Tipos disponíveis: almoço, jantar, café, água, locação, abastecimento, brindes, outros, Uber, estacionamento e eventos. Confira os dados antes de salvar, pois a qualidade da imagem pode limitar o reconhecimento. Os comprovantes são nomeados com ID primeiro e tipo de gasto em seguida.
 3. Registrar data de lançamento e data de consumo (a segunda define o mês da prestação).
 3. Atribuir IDs `01`, `02`... por mês, em ordem de data, e nomear comprovantes `ID_TIPO.extensão`.
 4. Conectar o Google Drive e sincronizar os registros/imagens entre dispositivos.

@@ -80,8 +80,8 @@
     .field { min-width: 0; }
     .field.full { grid-column: 1 / -1; }
     label { display: block; font-size: 12px; color: #435a55; font-weight: 700; margin: 0 0 6px; }
-    input, textarea { width: 100%; border: 1px solid #d2dfda; border-radius: 9px; background: #fff; color: var(--ink); padding: 10px 11px; outline: none; }
-    input:focus, textarea:focus { border-color: #4c9a88; box-shadow: 0 0 0 3px #0b806415; }
+    input, select, textarea { width: 100%; border: 1px solid #d2dfda; border-radius: 9px; background: #fff; color: var(--ink); padding: 10px 11px; outline: none; }
+    input:focus, select:focus, textarea:focus { border-color: #4c9a88; box-shadow: 0 0 0 3px #0b806415; }
     input[readonly] { background: #f3f7f5; color: #62746f; font-weight: 700; }
     textarea { min-height: 76px; resize: vertical; }
     .help { font-size: 11px; color: var(--muted); margin-top: 5px; line-height: 1.4; }
@@ -235,14 +235,12 @@
             </div>
             <div class="field">
               <label for="type">Tipo de gasto *</label>
-              <input id="type" list="types" maxlength="40" placeholder="Ex.: ALMOÇO" required>
-              <datalist id="types">
-                <option value="CAFÉ"><option value="ÁGUA"><option value="ALMOÇO"><option value="JANTAR"><option value="LANCHE">
-                <option value="UBER"><option value="TÁXI"><option value="LOCAÇÃO"><option value="ABASTECIMENTO">
-                <option value="COMBUSTÍVEL"><option value="ESTACIONAMENTO"><option value="PASSAGEM"><option value="PEDÁGIO">
-                <option value="BRINDE"><option value="MATERIAL PROMOCIONAL"><option value="HOTEL"><option value="HOSPEDAGEM">
-                <option value="LOGO">
-              </datalist>
+              <select id="type" required>
+                <option value="">Selecione o tipo de gasto</option>
+                <option>ALMOÇO</option><option>JANTAR</option><option>CAFÉ</option><option>ÁGUA</option>
+                <option>LOCAÇÃO</option><option>ABASTECIMENTO</option><option>BRINDES</option><option>OUTROS</option>
+                <option>UBER</option><option>ESTACIONAMENTO</option><option>EVENTOS</option>
+              </select>
             </div>
             <div class="field">
               <label for="city">Cidade *</label>
@@ -747,7 +745,8 @@
         $("description").value = e.description;
         $("amount").value = (e.amountCents / 100).toFixed(2).replace(".", ",");
         $("invoice").value = e.invoice || "";
-        $("type").value = e.type;
+        const allowedTypes = ["ALMOÇO","JANTAR","CAFÉ","ÁGUA","LOCAÇÃO","ABASTECIMENTO","BRINDES","OUTROS","UBER","ESTACIONAMENTO","EVENTOS"];
+        $("type").value = allowedTypes.includes(e.type) ? e.type : "OUTROS";
         $("city").value = e.city;
         $("justification").value = e.justification || "";
         $("receipt").value = "";
@@ -917,6 +916,95 @@
         downloadBlob(zip, `prestacao-de-contas-${month}.zip`);
         notify(`ZIP de ${month} pronto: planilha e ${entries.length - 1} comprovante(s).`);
       }
+      function parseReceiptText(rawText) {
+        const text = String(rawText || "").replace(/\r/g, "\n");
+        const lines = text.split("\n").map(line => line.replace(/\s+/g, " ").trim()).filter(Boolean);
+        const upperLines = lines.map(line => line.toLocaleUpperCase("pt-BR"));
+        const headerNoise = /CNPJ|CPF|DANFE|NOTA FISCAL|NFC.?E|NF.?E|CONSUMIDOR|CHAVE DE ACESSO|PROTOCOLO|INSCRI[CÇ][AÃ]O|AUTORIZA[CÇ][AÃ]O|QR.?CODE|WWW\.|HTTP|^RUA\b|^AVENIDA\b|^AV\.?\b|^CEP\b|^ENDERE[CÇ]O\b|^TOTAL\b|VALOR TOTAL|TOTAL A PAGAR|FORMA DE PAGAMENTO|^PAGAMENTO\b|^TROCO\b|^DESCONTO\b|^CART[AÃ]O\b/;
+        const dateMatches = [...text.matchAll(/\b([0-3]?\d)[\/.-]([01]?\d)[\/.-]((?:19|20)?\d{2})\b/g)];
+        const preferredDateLine = upperLines.findIndex(line => /DATA\s*(?:DA\s*)?(?:EMISS[AÃ]O|VENDA|COMPRA|CONSUMO)|EMISS[AÃ]O|VENDA|COMPRA/.test(line));
+        let dateMatch = null;
+        if (preferredDateLine >= 0) {
+          const lineText = lines[preferredDateLine];
+          dateMatch = lineText.match(/\b([0-3]?\d)[\/.-]([01]?\d)[\/.-]((?:19|20)?\d{2})\b/);
+        }
+        dateMatch ||= dateMatches[0];
+        let consumptionDate = "";
+        if (dateMatch) {
+          const year = String(dateMatch[3]).length === 2 ? `20${dateMatch[3]}` : dateMatch[3];
+          const day = String(dateMatch[1]).padStart(2, "0");
+          const month = String(dateMatch[2]).padStart(2, "0");
+          if (Number(month) >= 1 && Number(month) <= 12 && Number(day) >= 1 && Number(day) <= 31)
+            consumptionDate = `${year}-${month}-${day}`;
+        }
+
+        const moneyPattern = /(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/g;
+        const totalLines = lines.filter(line => /TOTAL\s*(?:A PAGAR|GERAL|DA NOTA)?|VALOR\s+TOTAL|VALOR\s+PAGO/i.test(line));
+        let amount = "";
+        for (const line of totalLines) {
+          const found = [...line.matchAll(moneyPattern)];
+          if (found.length) { amount = found[found.length - 1][1]; break; }
+        }
+        if (!amount) {
+          const allValues = [...text.matchAll(/R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})/gi)];
+          if (allValues.length) amount = allValues[allValues.length - 1][1];
+        }
+
+        let invoice = "";
+        const nfLines = lines.filter(line => /NFC.?E|NF.?E|NOTA\s+FISCAL|N[ÚU]MERO\s+DO\s+DOCUMENTO/i.test(line));
+        for (const line of nfLines) {
+          const match = line.match(/(?:N[º°O.]?\s*)?(?:DA\s*)?(?:NFC.?E|NF.?E|NOTA\s+FISCAL|DOCUMENTO)\D{0,45}(\d{1,12})/i)
+            || line.match(/N[º°O.]\s*[:#-]?\s*(\d{1,12})/i);
+          if (match) { invoice = match[1]; break; }
+        }
+        if (!invoice && /NFC.?E|NF.?E|NOTA\s+FISCAL/i.test(text)) {
+          const notePosition = text.search(/NFC.?E|NF.?E|NOTA\s+FISCAL/i);
+          const noteArea = text.slice(notePosition, notePosition + 500);
+          const match = noteArea.match(/(?:N[ÚU]MERO|N[º°O.])\s*(?:DA\s+NOTA\s*)?[:#-]?\s*(\d{1,12})/i)
+            || noteArea.match(/(?:NFC.?E|NF.?E|NOTA\s+FISCAL)[\s\S]{0,45}?[:#-]\s*(\d{1,12})/i);
+          if (match) invoice = match[1];
+        }
+        if (!invoice) invoice = "RECIBO";
+
+        const merchantIndex = upperLines.findIndex(line =>
+          /[A-ZÀ-Ü]/i.test(line) && line.length >= 4 && !headerNoise.test(line) &&
+          !/\b\d{2}[\/.-]\d{2}[\/.-]\d{2,4}\b/.test(line) && !/^\d[\d\s.,/-]*$/.test(line));
+        const merchant = merchantIndex >= 0 ? lines[merchantIndex].replace(/\s{2,}/g, " ").slice(0, 120) : "";
+        const itemLines = lines.filter((line, index) => {
+          const upper = upperLines[index];
+          if (index <= merchantIndex || headerNoise.test(upper)) return false;
+          if (!/[A-ZÀ-Ü]{3}/i.test(line) || /^\d[\d\s.,/-]*$/.test(line)) return false;
+          return !/^\s*(?:DATA|HORA|S[ÉE]RIE|N[ÚU]MERO|OPERADOR|CAIXA)\b/i.test(upper);
+        });
+        const itemText = itemLines.join(" ").toLocaleUpperCase("pt-BR");
+        const typeRules = [
+          ["JANTAR", /JANTAR|CEIA/],
+          ["ALMOÇO", /ALMO[CÇ]O|REFEI[CÇ][AÃ]O|PRATO\s*(?:FEITO|EXECUTIVO)?|MARMITA|BUFFET|COMIDA/],
+          ["CAFÉ", /CAF[EÉ]\b|CAFETERIA|PADARIA|LANCH(?:E|ONETE)|SANDU[IÍ]CHE/],
+          ["ÁGUA", /[ÁA]GUA\s+MINERAL|GARRAFA\s+D['E]?\s*[ÁA]GUA/],
+          ["UBER", /UBER|99APP|99TAXI|T[AÁ]XI|CORRIDA\s+APP/],
+          ["ESTACIONAMENTO", /ESTACIONAMENTO|PARKING/],
+          ["ABASTECIMENTO", /COMBUST[IÍ]VEL|GASOLINA|ETANOL|DIESEL|ABASTECIMENTO/],
+          ["LOCAÇÃO", /LOCA[CÇ][AÃ]O|ALUGUEL|DI[AÁ]RIA\s+DE\s+VE[IÍ]CULO|PASSAGEM|BILHETE\s+A[EÉ]REO|PED[AÁ]GIO/],
+          ["BRINDES", /BRINDE|MATERIAL\s+PROMOCIONAL|PUBLICIDADE|IMPRESS[AÃ]O|BANNER/],
+          ["EVENTOS", /EVENTO|INGRESSO|CREDENCIAL|CONGRESSO|FEIRA|INSCRI[CÇ][AÃ]O/]
+        ];
+        const foundType = typeRules.find(([, pattern]) => pattern.test(itemText))?.[0] || "OUTROS";
+
+        const cityLine = lines.find(line => /(?:CIDADE|MUNIC[IÍ]PIO)\s*[:\-]/i.test(line));
+        let city = cityLine?.match(/(?:CIDADE|MUNIC[IÍ]PIO)\s*[:\-]\s*([A-ZÀ-Ü][A-ZÀ-Ü ]{2,35})/i)?.[1]?.trim() || "";
+        if (!city) {
+          const stateCity = [...text.matchAll(/\b([A-ZÀ-Ü][A-ZÀ-Ü ]{2,30})\s*[-/]\s*([A-Z]{2})\b/g)]
+            .map(match => match[1].trim()).find(value => !/BRASIL|ENDERECO|DOCUMENTO/.test(value.toUpperCase()));
+          city = stateCity || "";
+        }
+        if (!city) {
+          const knownCities = ["FORTALEZA","RECIFE","SALVADOR","ARACAJU","SÃO PAULO","SAO PAULO","BRASÍLIA","BRASILIA","RIO DE JANEIRO","BELO HORIZONTE","CURITIBA","MANAUS","NATAL","JOÃO PESSOA","JOAO PESSOA","TERESINA","MACEIÓ","MACEIO","BELÉM","BELEM","GOIÂNIA","GOIANIA","CAMPINAS","FLORIANÓPOLIS","FLORIANOPOLIS"];
+          city = knownCities.find(name => text.toLocaleUpperCase("pt-BR").includes(name)) || "";
+        }
+        return {consumptionDate, amount, invoice, description: merchant, type: foundType, city, text, itemText};
+      }
+
       async function readReceipt() {
         const file = $("receipt").files[0];
         if (!file) return notify("Tire uma foto ou escolha um comprovante primeiro.");
@@ -940,7 +1028,17 @@
               $("ocrStatus").textContent = `Lendo página ${pageNumber} de ${pdf.numPages}…`;
               const page = await pdf.getPage(pageNumber);
               const content = await page.getTextContent();
-              const extracted = content.items.map(item => item.str || "").join(" ").trim();
+              const lineMap = new Map();
+              for (const item of content.items) {
+                const y = Number(item.transform?.[5]) || 0;
+                const key = Math.round(y / 3);
+                if (!lineMap.has(key)) lineMap.set(key, {y, parts: []});
+                lineMap.get(key).parts.push({x: Number(item.transform?.[4]) || 0, text: item.str || ""});
+              }
+              const extracted = [...lineMap.values()]
+                .sort((a,b) => b.y - a.y)
+                .map(line => line.parts.sort((a,b) => a.x - b.x).map(part => part.text).join(" ").trim())
+                .filter(Boolean).join("\n");
               if (extracted) {
                 pageTexts.push(extracted);
                 continue;
@@ -970,38 +1068,19 @@
             });
             text = result.data.text || "";
           }
-          text = text.replace(/\r/g, "\n");
-          const dateMatch = text.match(/\b([0-3]?\d)[\/.-]([01]?\d)[\/.-](20\d{2})\b/);
-          if (dateMatch) {
-            const d = String(dateMatch[1]).padStart(2,"0");
-            const m = String(dateMatch[2]).padStart(2,"0");
-            $("date").value = `${dateMatch[3]}-${m}-${d}`;
-          }
-          const values = [...text.matchAll(/R\$\s*([\d.]+,\d{2})/gi)];
-          if (values.length) $("amount").value = values[values.length - 1][1];
-          const nfMatch = text.match(/(?:NFC?-?E?|NOTA\s+FISCAL|CUPOM)\s*(?:N[º°O.]*)?\s*[:#-]?\s*(\d{3,})/i);
-          if (nfMatch) $("invoice").value = nfMatch[1];
-          const upper = text.toUpperCase();
-          const types = [
-            ["ALMOÇO", /ALMO[CÇ]O|RESTAURANTE|LANCHONETE|REFEI[CÇ][AÃ]O/],
-            ["UBER", /UBER|99APP|99TAXI|TAXI|TÁXI/],
-            ["HOTEL", /HOTEL|HOSPEDAGEM|POUSADA/],
-            ["ESTACIONAMENTO", /ESTACIONAMENTO|PARKING/],
-            ["COMBUSTÍVEL", /COMBUST[IÍ]VEL|GASOLINA|POSTO DE/],
-            ["PEDÁGIO", /PED[AÁ]GIO|CONCESSION[AÁ]RIA/],
-            ["ÁGUA", /[ÁA]GUA|HIDRATA/]
-          ];
-          const foundType = types.find(([, pattern]) => pattern.test(upper));
-          if (foundType) $("type").value = foundType[0];
-          const knownCities = ["FORTALEZA","RECIFE","SALVADOR","SERGIPE","SÃO PAULO","BRASÍLIA"];
-          const city = knownCities.find(name => upper.includes(name));
-          if (city) $("city").value = city;
-          const linesText = text.split("\n").map(s=>s.trim()).filter(s=>s.length>3);
-          const merchant = linesText.find(s => /[A-ZÀ-Ü]/.test(s) && !/CNPJ|CPF|NOTA FISCAL|DANFE|CONSUMIDOR|ENDERE[CÇ]O|PROTOCOLO|CHAVE DE ACESSO/i.test(s));
-          if (merchant && !$("description").value) $("description").value = merchant.slice(0,120);
+          const parsed = parseReceiptText(text);
+          if (parsed.consumptionDate) $("date").value = parsed.consumptionDate;
+          if (parsed.amount) $("amount").value = parsed.amount;
+          $("invoice").value = parsed.invoice;
+          if (parsed.type) $("type").value = parsed.type;
+          if (parsed.city) $("city").value = parsed.city;
+          if (parsed.description) $("description").value = parsed.description;
           setFilename();
-          $("ocrStatus").textContent = "Leitura concluída — confira os campos destacados antes de salvar.";
-          notify("Comprovante lido no aparelho. Confira os dados antes de salvar.");
+          const filled = [parsed.consumptionDate, parsed.amount, parsed.invoice, parsed.description, parsed.type, parsed.city].filter(Boolean).length;
+          $("ocrStatus").textContent = filled > 1
+            ? `Leitura concluída: ${filled} campos sugeridos. Confira e complete o que faltar.`
+            : "O texto foi lido, mas não consegui identificar os campos com segurança. Confira a nitidez e preencha o que faltar.";
+          notify(filled > 1 ? `${filled} campos sugeridos pela leitura. Confira antes de salvar.` : "Leitura feita; confira a foto e preencha os campos não reconhecidos.");
         } catch (error) {
           console.error(error);
           $("ocrStatus").textContent = `Não consegui ler este comprovante. ${error.message || "Tente uma imagem mais nítida."}`;
