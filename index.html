@@ -11,6 +11,7 @@
   <script src="./config.js" defer></script>
   <script src="https://accounts.google.com/gsi/client" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@6/dist/tesseract.min.js" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
   <style>
     :root {
       color-scheme: light;
@@ -237,10 +238,10 @@
               <textarea id="justification" maxlength="300" placeholder="Ex.: Almoço com representante"></textarea>
             </div>
             <div class="field full">
-              <label for="receipt">Foto do comprovante *</label>
+              <label for="receipt">Comprovante (foto, galeria ou PDF) *</label>
               <div class="file-box">
-                <input id="receipt" type="file" accept="image/*" capture="environment">
-                <div class="help">No celular, você pode abrir a câmera. A leitura do texto será feita no aparelho; confira os campos antes de salvar.</div>
+                <input id="receipt" type="file" accept="image/*,application/pdf,.pdf" capture="environment">
+                <div class="help">Tire uma foto, escolha uma imagem da galeria ou selecione um PDF. A leitura começa automaticamente no aparelho; confira os campos antes de salvar.</div>
                 <div class="file-name" id="filenamePreview">Ex.: 01_ALMOCO.jpg</div>
                 <div class="ocr-row">
                   <button class="mini" id="readReceipt" type="button">Ler comprovante</button>
@@ -320,6 +321,7 @@
       const extFor = (mime, name) => {
         const match = (name || "").match(/\.([a-z0-9]{2,5})$/i);
         if (match) return match[1].toLowerCase();
+        if (mime === "application/pdf") return "pdf";
         return ({ "image/jpeg":"jpg", "image/png":"png", "image/webp":"webp", "image/heic":"heic", "image/heif":"heif" })[mime] || "jpg";
       };
       const paddedId = (entry) => String(Number(entry.id) || 0).padStart(2, "0");
@@ -908,16 +910,51 @@
         }
         const button = $("readReceipt");
         button.disabled = true;
-        $("ocrStatus").textContent = "Lendo a foto neste aparelho…";
+        const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+        $("ocrStatus").textContent = isPdf ? "Lendo o PDF neste aparelho…" : "Lendo a foto neste aparelho…";
         try {
-          const result = await window.Tesseract.recognize(file, "por", {
-            logger: (info) => {
-              if (info.status === "recognizing text" && Number.isFinite(info.progress)) {
-                $("ocrStatus").textContent = `Lendo… ${Math.round(info.progress * 100)}%`;
+          let text = "";
+          if (isPdf) {
+            if (!window.pdfjsLib) throw new Error("O leitor de PDF não carregou. Verifique a conexão.");
+            window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+              "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+            const pdf = await window.pdfjsLib.getDocument({data: await file.arrayBuffer()}).promise;
+            const pageTexts = [];
+            for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+              $("ocrStatus").textContent = `Lendo página ${pageNumber} de ${pdf.numPages}…`;
+              const page = await pdf.getPage(pageNumber);
+              const content = await page.getTextContent();
+              const extracted = content.items.map(item => item.str || "").join(" ").trim();
+              if (extracted) {
+                pageTexts.push(extracted);
+                continue;
               }
+              const viewport = page.getViewport({scale: 1.8});
+              const canvas = document.createElement("canvas");
+              canvas.width = Math.ceil(viewport.width);
+              canvas.height = Math.ceil(viewport.height);
+              await page.render({canvasContext: canvas.getContext("2d"), viewport}).promise;
+              const result = await window.Tesseract.recognize(canvas, "por", {
+                logger: info => {
+                  if (info.status === "recognizing text" && Number.isFinite(info.progress))
+                    $("ocrStatus").textContent = `OCR página ${pageNumber}/${pdf.numPages}: ${Math.round(info.progress * 100)}%`;
+                }
+              });
+              pageTexts.push(result.data.text || "");
+              canvas.width = 0;
+              canvas.height = 0;
             }
-          });
-          const text = (result.data.text || "").replace(/\r/g, "\n");
+            text = pageTexts.join("\n");
+          } else {
+            const result = await window.Tesseract.recognize(file, "por", {
+              logger: info => {
+                if (info.status === "recognizing text" && Number.isFinite(info.progress))
+                  $("ocrStatus").textContent = `Lendo… ${Math.round(info.progress * 100)}%`;
+              }
+            });
+            text = result.data.text || "";
+          }
+          text = text.replace(/\r/g, "\n");
           const dateMatch = text.match(/\b([0-3]?\d)[\/.-]([01]?\d)[\/.-](20\d{2})\b/);
           if (dateMatch) {
             const d = String(dateMatch[1]).padStart(2,"0");
@@ -951,7 +988,7 @@
           notify("Comprovante lido no aparelho. Confira os dados antes de salvar.");
         } catch (error) {
           console.error(error);
-          $("ocrStatus").textContent = "Não consegui ler esta foto. Tente uma imagem mais nítida.";
+          $("ocrStatus").textContent = `Não consegui ler este comprovante. ${error.message || "Tente uma imagem mais nítida."}`;
         } finally {
           button.disabled = false;
         }
@@ -972,14 +1009,22 @@
       $("dashboardPeriodValue").addEventListener("change", renderDashboard);
       $("receipt").addEventListener("change", () => {
         const file = $("receipt").files[0];
-        if (file && !file.type.startsWith("image/")) {
+        const isPdf = file && (file.type === "application/pdf" || /\.pdf$/i.test(file.name));
+        if (file && !file.type.startsWith("image/") && !isPdf) {
           $("receipt").value = "";
-          return notify("Escolha um arquivo de imagem.");
+          return notify("Escolha uma foto ou um arquivo PDF.");
         }
         currentPhoto = file || currentPhoto;
         if (file) {
-          $("photoPreview").src = URL.createObjectURL(file);
-          $("photoPreview").style.display = "block";
+          if (isPdf) {
+            $("photoPreview").removeAttribute("src");
+            $("photoPreview").style.display = "none";
+          } else {
+            $("photoPreview").src = URL.createObjectURL(file);
+            $("photoPreview").style.display = "block";
+          }
+          $("ocrStatus").textContent = "Comprovante selecionado; iniciando leitura automática…";
+          readReceipt();
         }
         setFilename();
       });
@@ -1039,6 +1084,43 @@
         $("driveStatus").textContent = "Autorizado neste aparelho";
       }
 
+      async function loadSharedAttachment() {
+        if (!new URLSearchParams(location.search).has("shared")) return;
+        try {
+          const db = await new Promise((resolve, reject) => {
+            const open = indexedDB.open("prestacao-contas-share", 1);
+            open.onupgradeneeded = () => open.result.createObjectStore("incoming", {keyPath: "id"});
+            open.onsuccess = () => resolve(open.result);
+            open.onerror = () => reject(open.error);
+          });
+          const item = await new Promise((resolve, reject) => {
+            const tx = db.transaction("incoming", "readonly");
+            const get = tx.objectStore("incoming").get("latest");
+            get.onsuccess = () => resolve(get.result);
+            get.onerror = () => reject(get.error);
+          });
+          if (item?.blob) {
+            const file = new File([item.blob], item.name || "comprovante", {type: item.type || item.blob.type});
+            const transfer = new DataTransfer();
+            transfer.items.add(file);
+            $("receipt").files = transfer.files;
+            $("receipt").dispatchEvent(new Event("change", {bubbles: true}));
+            notify("Comprovante recebido. A leitura automática começou.");
+            await new Promise((resolve, reject) => {
+              const tx = db.transaction("incoming", "readwrite");
+              tx.objectStore("incoming").delete("latest");
+              tx.oncomplete = resolve;
+              tx.onerror = () => reject(tx.error);
+            });
+          }
+          db.close();
+          history.replaceState(null, "", location.pathname);
+        } catch (error) {
+          console.error("Não foi possível abrir o comprovante compartilhado", error);
+          $("ocrStatus").textContent = "Não foi possível importar o arquivo compartilhado. Escolha-o pelo botão de comprovante.";
+        }
+      }
+
       (async () => {
         try {
           db = await openDb();
@@ -1049,6 +1131,7 @@
           $("dashboardPeriodValue").value = today().slice(0,7);
           resetForm();
           render();
+          await loadSharedAttachment();
           if ("serviceWorker" in navigator && location.protocol !== "file:") {
             navigator.serviceWorker.register("./service-worker.js").catch(error => console.warn("PWA offline indisponível", error));
           }

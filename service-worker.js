@@ -1,4 +1,4 @@
-const CACHE_NAME = "prestacao-contas-v7";
+const CACHE_NAME = "prestacao-contas-v8";
 const APP_FILES = [
   "./",
   "./index.html",
@@ -23,9 +23,37 @@ self.addEventListener("activate", event => {
 
 self.addEventListener("fetch", event => {
   const request = event.request;
-  if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  if (request.method === "POST" && url.pathname.endsWith("/share-target")) {
+    event.respondWith((async () => {
+      const form = await request.formData();
+      const file = form.get("receipt");
+      if (file && typeof file.arrayBuffer === "function") {
+        const db = await new Promise((resolve, reject) => {
+          const open = indexedDB.open("prestacao-contas-share", 1);
+          open.onupgradeneeded = () => open.result.createObjectStore("incoming", {keyPath: "id"});
+          open.onsuccess = () => resolve(open.result);
+          open.onerror = () => reject(open.error);
+        });
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction("incoming", "readwrite");
+          tx.objectStore("incoming").put({
+            id: "latest",
+            name: file.name || form.get("title") || "comprovante",
+            type: file.type || "application/octet-stream",
+            blob: file
+          });
+          tx.oncomplete = resolve;
+          tx.onerror = () => reject(tx.error);
+        });
+        db.close();
+      }
+      return Response.redirect(new URL("./?shared=1", self.registration.scope), 303);
+    })());
+    return;
+  }
+  if (request.method !== "GET") return;
   event.respondWith(
     caches.match(request).then(cached => cached || fetch(request).then(response => {
       if (response.ok) {

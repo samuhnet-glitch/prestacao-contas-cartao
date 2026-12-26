@@ -7,6 +7,21 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
+  "share_target": {
+    "action": "./share-target",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "files": [
+        {
+          "name": "receipt",
+          "accept": ["image/*", "application/pdf", ".pdf"]
+        }
+      ]
+    }
+  },
   "theme_color": "#0b584e",
   "background_color": "#f3f7f5",
   "icons": [
